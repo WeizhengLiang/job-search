@@ -1,0 +1,95 @@
+# Where `jobs.py scan` looks. US studio boards are in portals.yml, which career-ops reads.
+# place: keep only postings whose place matches. all_interns: every posting on the board is an internship.
+# broad: the list covers all industries, so keep only titles that match rules.broad.
+
+[rules]
+intern = '\bintern(ship)?s?\b|co-?op\b|实习'
+skip = '\bphd\b|mechanical|electrical|manufactur|marketing|financ|accounting|\blegal\b|recruit|\bsales\b|supply|hardware|\basic\b|\bfpga\b|circuit|structural|thermal|法务|运营|营销|投放|原画|文案|编剧|配音|财务|人力'
+work = 'engineer|developer|program|design|technolog|technical|gameplay|tools?\b|\bai\b|agent|software|开发|程序|引擎|技术|工具|策划|算法|研究员|研发'
+broad = '\bgame|gameplay|unity|unreal|graphics|rendering|\bxr\b|\bvr\b|immersive|interactive|creative (tech|dev|eng|cod)|technologist|animation|playtest|avatar|\bagent(s|ic)?\b|technical design'
+
+[[source]]
+name = "miHoYo"
+kind = "mihoyo"
+place = "上海"
+
+[[source]]
+name = "thatgamecompany"
+kind = "ashby"
+board = "thatgamecompany"
+
+[[source]]
+name = "Nex"
+kind = "greenhouse"
+board = "nex"
+
+[[source]]
+name = "Deeplocal"
+kind = "greenhouse"
+board = "deeplocal"
+
+[[source]]
+name = "CYLNDR Studios"
+kind = "greenhouse"
+board = "cylndrstudios"
+
+[[source]]
+name = "SimplifyJobs list"
+kind = "github_list"
+board = "SimplifyJobs/Summer2027-Internships/dev"
+all_interns = true
+broad = true
+
+[[source]]
+name = "vanshb03 list"
+kind = "github_list"
+board = "vanshb03/Summer2027-Internships/dev"
+all_interns = true
+broad = true
+
+# Places that a person must open. `why` says what stops the scan.
+
+[[by_hand]]
+name = "USC Handshake"
+url = "https://usc.joinhandshake.com"
+why = "Needs the owner's USC login. Look at the collection Trojans Hiring Trojans."
+
+[[by_hand]]
+name = "Lilith Games"
+url = "https://lilithgames.jobs.feishu.cn/intern"
+why = "Feishu refuses scanners that give their own name. 43 internships on 2026-12-26."
+
+[[by_hand]]
+name = "Papergames"
+url = "https://career.papegames.com/campus"
+why = "Same Feishu rule. On 2026-12-26 it had only art and UI internships for the winter."
+
+[[by_hand]]
+name = "Moonton"
+url = "https://moonton.jobs.feishu.cn/campus"
+why = "Same Feishu rule. On 2026-12-26 it had no internship that fits."
+
+[[by_hand]]
+name = "Hypergryph"
+url = "https://campus.hypergryph.com"
+why = "The site blocks automated visits. On 2026-12-26 it listed internships for technical design, client and system design."
+
+[[by_hand]]
+name = "EA China"
+url = "https://jobs.ea.com"
+why = "Not connected yet. A 2026 summer program in Shanghai took the classes of 2027 and 2028 and closed on 2026-04-15, so look again in spring 2027."
+
+[[by_hand]]
+name = "Schell Games"
+url = "https://schellgames.com/careers"
+why = "No 2027 internship was listed on 2026-12-26. The page says to send a General Submission for the next round."
+
+[[by_hand]]
+name = "Work With Indies"
+url = "https://www.workwithindies.com"
+why = "Few internships. One was listed on 2026-12-26, in Toronto."
+
+[[by_hand]]
+name = "GameJobs.co"
+url = "https://gamejobs.co/search?q=intern"
+why = "Mixes regions and old posts. Check the date on each one."

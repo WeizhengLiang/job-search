@@ -1,0 +1,14 @@
+# Contact details, legal documents and secrets stay out of Git, also in this private repo.
+.env*
+*.pdf
+contact.json
+config/privacy.yml
+documents/
+data/contacts.tsv
+data/Connections.csv
+data/references.md
+data/offers/
+data/cache/
+output/
+__pycache__/
+.DS_Store

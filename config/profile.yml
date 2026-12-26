@@ -1,0 +1,25 @@
+candidate:
+  full_name: "Weizheng Liang"
+  email: ""
+  phone: ""
+  location: "Los Angeles, CA"
+  linkedin: "linkedin.com/in/weizhengliang"
+  portfolio_url: "https://weizhengliang.github.io"
+  github: "github.com/WeizhengLiang"
+target_roles:
+  primary: ["Gameplay Engineer Intern", "Technical Game Designer Intern", "Software Engineer Intern", "AI Engineer Intern"]
+  archetypes:
+    - {name: "gameplay", level: "Internship", fit: "primary"}
+    - {name: "technical-design", level: "Internship", fit: "primary"}
+    - {name: "software", level: "Internship", fit: "primary"}
+    - {name: "ai", level: "Internship", fit: "primary"}
+narrative:
+  headline: "USC M.S. in Game Design and Development, expected May 2028. Seeking a Summer 2027 internship."
+location:
+  country: "United States"
+  city: "Los Angeles"
+  timezone: "PST"
+  visa_status: "Permanent resident. No sponsorship needed."
+  authorized_in: ["United States", "China"]
+  needs_sponsorship: false
+spend_tier: standard

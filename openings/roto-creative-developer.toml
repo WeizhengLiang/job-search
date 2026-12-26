@@ -1,0 +1,12 @@
+company = "Roto"
+role = "Creative Developer Intern"
+place = "Dublin, Ohio, on site"
+pay = "$19.50/h"
+dates = "May 17 to Aug 6"
+url = "https://paycomonline.net/v4/ats/web.php/portal/377a7509b27beb339c9f247923b149f0/jobs/141319"
+closes = 2026-12-31
+status = "preparing"
+checked = 2026-12-26
+resume = "technical-design"
+fit = "Interactive museum exhibits in Unity (C#) or Unreal. The owner said yes to Ohio."
+open_points = ["Requires a creative portfolio."]

@@ -1,0 +1,41 @@
+{
+  "title": "Technical Game Designer",
+  "subtitle": "Interactive prototypes and player feedback",
+  "color": "924319",
+  "sections": {
+    "Game design projects": {
+      "stars": [
+        "camera",
+        "dialogue"
+      ],
+      "tft-board": [
+        "board"
+      ],
+      "melee": [
+        "phases"
+      ],
+      "final-spark": [
+        "lab"
+      ],
+      "dance": [
+        "interaction",
+        "award"
+      ],
+      "dungball": [
+        "growth",
+        "rank"
+      ]
+    },
+    "Professional experience": {
+      "masterworks": [
+        "dodge"
+      ],
+      "bamboo": []
+    }
+  },
+  "skills": {
+    "Tools": "Unreal Engine 5, C++, Blueprints, Unity, C#, Godot, GDScript, Wwise, Excel, TypeScript, FishNet, Git",
+    "Coursework": "Data Structures, Algorithms, Game Engine, Computer Animation and Simulation",
+    "Games": "League of Legends since 2013 (Platinum), Teamfight Tactics since 2019 (Silver)"
+  }
+}

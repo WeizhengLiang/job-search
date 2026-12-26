@@ -1,0 +1,11 @@
+company = "Nintendo"
+role = "CPU Profiler Intern (4469762009)"
+place = "Redmond"
+pay = "$45/h in two sister roles"
+url = "https://careers.nintendo.com/?gh_jid=4469762009"
+status = "found"
+checked = 2026-12-24
+resume = "software"
+order = 17
+fit = "Requires C#, prefers C++."
+open_points = ["Degree in Computer Science or an engineering field."]

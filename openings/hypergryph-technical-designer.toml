@@ -1,0 +1,10 @@
+company = "Hypergryph"
+role = "技术策划（实习） (Technical Designer Intern)"
+place = "Shanghai"
+url = "https://campus.hypergryph.com"
+status = "found"
+checked = 2026-12-26
+resume = "technical-design"
+order = 8
+fit = "The title fits. The full text is not read, because the site blocks automated visits."
+open_points = ["The owner must open the page and copy the requirements."]

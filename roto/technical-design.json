@@ -1,0 +1,38 @@
+{
+  "title": "Creative Developer",
+  "subtitle": "Unity, Unreal and interactive experiences",
+  "color": "924319",
+  "sections": {
+    "Interactive experiences": {
+      "dance": [
+        "sequencer",
+        "timing",
+        "jumps",
+        "award"
+      ],
+      "doodle": [
+        "display",
+        "tutorial"
+      ]
+    },
+    "Game projects": {
+      "stars": [
+        "camera",
+        "dialogue"
+      ],
+      "final-spark": [
+        "lab"
+      ]
+    },
+    "Professional experience": {
+      "masterworks": [
+        "previews"
+      ],
+      "bamboo": []
+    }
+  },
+  "skills": {
+    "Tools": "Unity, C#, Unreal Engine 5, C++, Blueprints, TypeScript, Svelte, Godot, Wwise, Git",
+    "Coursework": "Data Structures, Algorithms, Game Engine, Computer Animation and Simulation"
+  }
+}

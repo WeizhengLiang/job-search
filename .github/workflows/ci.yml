@@ -12,5 +12,11 @@ jobs:
   "ci":
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
     steps:
-      - name: Placeholder for the product's tests
-        run: echo "Replace this step with the product test command."
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Test the script
+        run: python -m unittest
+      - name: Check the openings, the sources and the private data rule
+        run: python jobs.py check

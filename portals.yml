@@ -1,0 +1,225 @@
+# Trial settings, 2026-12-24. Internships at studios and AI companies.
+index: off
+title_filter:
+  positive:
+    - "word:intern"
+    - "word:interns"
+    - "internship"
+    - "co-op"
+  negative:
+    - "MBA"
+    - "word:marketing"
+    - "word:finance"
+    - "accounting"
+    - "word:legal"
+    - "recruit"
+    - "human resources"
+    - "social media"
+    - "community manager"
+    - "word:sales"
+    - "communications"
+    - "concept art"
+    - "illustration"
+    - "motion graphics"
+    - "Intern Conversions"
+    - "PhD Research"
+    - "PhD Intern"
+    - "(PhD)"
+location_filter:
+  allow:
+    - "United States"
+    - "USA"
+    - "US,"
+    - "US-"
+    - "Remote"
+    - "Multiple Locations"
+    - "California"
+    - "Washington"
+    - "Texas"
+    - "New York"
+    - "North Carolina"
+    - "Florida"
+    - "Wisconsin"
+    - "Los Angeles"
+    - "San Francisco"
+    - "San Mateo"
+    - "Santa Monica"
+    - "Irvine"
+    - "Playa Vista"
+    - "Woodland Hills"
+    - "Carlsbad"
+    - "Middleton"
+    - "Redmond"
+    - "Seattle"
+    - "Bellevue"
+    - "Austin"
+    - "Orlando"
+    - "Redwood City"
+    - "Novato"
+    - "Palo Alto"
+    - "Santa Clara"
+    - "Denver"
+    - "Chicago"
+    - "NYC"
+    - "El Segundo"
+    - "San Jose"
+    - "Mountain View"
+  block:
+    - "Vancouver, B"
+    - "Canada"
+    - "Montreal"
+    - "United Kingdom"
+    - "UK,"
+    - "London, U"
+    - "Dublin, I"
+    - "Ireland"
+    - "India"
+    - "Singapore"
+    - "Malaysia"
+    - "Indonesia"
+    - "Thailand"
+    - "Vietnam"
+    - "Taiwan"
+    - "Switzerland"
+    - "Israel"
+    - "France"
+    - "Germany"
+    - "Qatar"
+    - "Japan"
+    - "Korea"
+    - "China"
+    - "Shanghai"
+    - "Spain"
+    - "Poland"
+    - "Romania"
+tracked_companies:
+  - name: Riot Games
+    careers_url: https://job-boards.greenhouse.io/riotgames
+    api: https://boards-api.greenhouse.io/v1/boards/riotgames/jobs
+    enabled: true
+  - name: Epic Games
+    careers_url: https://job-boards.greenhouse.io/epicgames
+    api: https://boards-api.greenhouse.io/v1/boards/epicgames/jobs
+    enabled: true
+  - name: Roblox
+    careers_url: https://job-boards.greenhouse.io/roblox
+    api: https://boards-api.greenhouse.io/v1/boards/roblox/jobs
+    enabled: true
+  - name: Rockstar Games
+    careers_url: https://job-boards.greenhouse.io/rockstargames
+    api: https://boards-api.greenhouse.io/v1/boards/rockstargames/jobs
+    enabled: true
+  - name: 2K
+    careers_url: https://job-boards.greenhouse.io/2k
+    api: https://boards-api.greenhouse.io/v1/boards/2k/jobs
+    enabled: true
+  - name: Take-Two Interactive
+    careers_url: https://job-boards.greenhouse.io/taketwo
+    api: https://boards-api.greenhouse.io/v1/boards/taketwo/jobs
+    enabled: true
+  - name: Zynga
+    careers_url: https://job-boards.greenhouse.io/zyngacareers
+    api: https://boards-api.greenhouse.io/v1/boards/zyngacareers/jobs
+    enabled: true
+  - name: Bungie
+    careers_url: https://job-boards.greenhouse.io/bungie
+    api: https://boards-api.greenhouse.io/v1/boards/bungie/jobs
+    enabled: true
+  - name: Insomniac Games
+    careers_url: https://job-boards.greenhouse.io/insomniac
+    api: https://boards-api.greenhouse.io/v1/boards/insomniac/jobs
+    enabled: true
+  - name: Naughty Dog
+    careers_url: https://job-boards.greenhouse.io/naughtydog
+    api: https://boards-api.greenhouse.io/v1/boards/naughtydog/jobs
+    enabled: true
+  - name: Sony Interactive Entertainment
+    careers_url: https://job-boards.greenhouse.io/sonyinteractiveentertainmentglobal
+    api: https://boards-api.greenhouse.io/v1/boards/sonyinteractiveentertainmentglobal/jobs
+    enabled: true
+  - name: Nintendo
+    careers_url: https://job-boards.greenhouse.io/nintendo
+    api: https://boards-api.greenhouse.io/v1/boards/nintendo/jobs
+    enabled: true
+  - name: Scopely
+    careers_url: https://job-boards.greenhouse.io/scopely
+    api: https://boards-api.greenhouse.io/v1/boards/scopely/jobs
+    enabled: true
+  - name: KRAFTON Americas
+    careers_url: https://job-boards.greenhouse.io/kraftonamericas
+    api: https://boards-api.greenhouse.io/v1/boards/kraftonamericas/jobs
+    enabled: true
+  - name: Crystal Dynamics
+    careers_url: https://job-boards.greenhouse.io/crystaldynamics
+    api: https://boards-api.greenhouse.io/v1/boards/crystaldynamics/jobs
+    enabled: true
+  - name: Discord
+    careers_url: https://job-boards.greenhouse.io/discord
+    api: https://boards-api.greenhouse.io/v1/boards/discord/jobs
+    enabled: true
+  - name: Scale AI
+    careers_url: https://job-boards.greenhouse.io/scaleai
+    api: https://boards-api.greenhouse.io/v1/boards/scaleai/jobs
+    enabled: true
+  - name: Anthropic
+    careers_url: https://job-boards.greenhouse.io/anthropic
+    api: https://boards-api.greenhouse.io/v1/boards/anthropic/jobs
+    enabled: true
+  - name: Second Dinner
+    careers_url: https://jobs.ashbyhq.com/SecondDinner
+    enabled: true
+  - name: OpenAI
+    careers_url: https://jobs.ashbyhq.com/openai
+    enabled: true
+  - name: Palantir
+    careers_url: https://jobs.lever.co/palantir
+    enabled: true
+  - name: Activision
+    careers_url: https://xboxgaming.wd1.myworkdayjobs.com/External
+    keywords: ["2027 Summer Internships"]
+    enabled: true
+  - name: Blizzard Entertainment
+    careers_url: https://xboxgaming.wd1.myworkdayjobs.com/Blizzard_External_Careers
+    keywords: ["2027 Summer Internships"]
+    enabled: true
+  - name: Unity
+    careers_url: https://unitytech.wd1.myworkdayjobs.com/Unity
+    keywords: ["intern"]
+    enabled: true
+  - name: Tencent
+    careers_url: https://tencent.wd1.myworkdayjobs.com/Tencent_Careers
+    keywords: ["intern"]
+    enabled: true
+  - name: NVIDIA
+    careers_url: https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite
+    keywords: ["intern"]
+    enabled: true
+  - name: Electronic Arts
+    careers_url: https://jobs.ea.com/en_US/careers
+    provider: avature
+    api: https://jobs.ea.com/en_US/careers/SearchJobs/intern
+    enabled: true
+  - name: Forward Networks
+    careers_url: https://job-boards.greenhouse.io/forwardnetworks
+    api: https://boards-api.greenhouse.io/v1/boards/forwardnetworks/jobs
+    enabled: true
+  - name: Figma
+    careers_url: https://job-boards.greenhouse.io/figma
+    api: https://boards-api.greenhouse.io/v1/boards/figma/jobs
+    enabled: true
+  - name: Silna Health
+    careers_url: https://jobs.ashbyhq.com/silnahealth.com
+    api: https://api.ashbyhq.com/posting-api/job-board/silnahealth.com
+    enabled: true
+  - name: Goaly
+    careers_url: https://jobs.ashbyhq.com/goaly
+    enabled: true
+  - name: First Resonance
+    careers_url: https://jobs.ashbyhq.com/first-resonance
+    enabled: true
+  - name: Collaborative Robotics
+    careers_url: https://jobs.ashbyhq.com/cobot
+    enabled: true
+  - name: Notion
+    careers_url: https://jobs.ashbyhq.com/notion
+    enabled: true

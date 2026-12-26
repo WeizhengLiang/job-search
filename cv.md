@@ -1,0 +1,135 @@
+# CV -- Weizheng Liang
+
+**Location:** Los Angeles, CA
+**LinkedIn:** https://www.linkedin.com/in/weizhengliang/
+**GitHub:** https://github.com/WeizhengLiang
+**Seeking:** Summer 2027 internship
+
+## Work Experience
+
+### Masterworks Studios
+
+**Co-founder & Technical Designer**
+Austin, TX · Jul – Dec 2026
+
+- Implemented turn order, movement and card effects for a hex-grid RPG in C# and .NET. Players and AI opponents use the same targeting and cost rules.
+- Simulated each card on a copy of the battle. The Godot preview showed damage, movement and costs without changing the live encounter.
+- Extended the enemy-intent system so that enemies keep their planned target. Stepping out of reach forces a miss, even if another hero is nearby.
+- Reworked attack warnings after QA found players missed them. Moved a thicker red outline inside the yellow selection ring to show both the threat and the selected hero on one hex.
+- Connected Godot to the C# simulation through a read-only API. Players could preview a card’s damage and movement without changing the battle.
+- Cut a test battle save from 61,909 to 13,180 bytes (79% smaller) by storing the authored setup, random seed and inputs instead of battle state. Checked the game state after each replayed action to catch divergence.
+- Moved autosave writes to a worker thread in .NET 8. Across 1,500 samples in a reference battle, autosave took 0.86 ms at p99 on the game thread, excluding disk I/O.
+- Built a Python regression suite for coding agents. Each trial starts from the code before a past merged change, in an isolated Git worktree, and checks the patch against that change's tests and previously passing tests.
+- Turned past merged changes into Python benchmarks for LLM coding agents. Each task pairs the earlier revision with a test that fails there and passes on the known change.
+- Ran each attempt in a fresh Git worktree. An independent grader applied the reference tests, so a patch could pass AI review and still fail for breaking existing behavior.
+- Tracked first-attempt success (pass@1), three-run reliability (pass^3), token use and runtime. Fixed a reporting bug where a malformed retry record could hide a missing trial.
+- Paired 26 rules for command mistakes with a Claude transcript scanner that flags skipped reviews and unsupported claims. Required a line number and quotation for each model finding and limited spending per call.
+- Built a checker that reports precision and recall by error category and agreement across repeated scans. Covered the evaluation tools with 329 tests across seven Python suites.
+- Ran the studio’s C# combat simulation on Linux and used it to test turn-based encounters outside Godot.
+
+### Shanghai Bamboo
+
+**Software Engineer Intern**
+Aug 2023 – Feb 2024
+
+
+## Projects
+
+### All Good Things
+
+**Gameplay Tools Programmer**
+USC thesis team · 2025–26
+
+Link: https://www.linkedin.com/company/all-good-things-scheherazadegames
+
+- Proposed and built a Unity sequencer in C# for a webcam dance game. It coordinated poses, animation, dialogue and music across an expo show of 402 steps in 66 rounds.
+- Separated pose detection from Wwise beat timing in rounds that wait for a pose. Players could relax as soon as the camera recognized it, and the next move still started on beat.
+- Worked with choreographers on a Unity tool to jump to any step in Play Mode. Each jump canceled pending cues and restored the stage area, music intensity and starting pose from the choreography.
+- Built the first practice loop by reusing the jump logic, so players who missed a pose could try again. The team extended it with a skip-ahead and used it in five sections.
+- Team award  ·  Audience Choice for Experimental Design, USC Games Expo 2026
+- Proposed and built the Unity sequencer for a webcam dance game. A player can release a pose as soon as the camera recognizes it while the music sets the pace of the next move.
+- Built the first practice loop, which returns players to a missed move. Worked with choreographers on tools to edit timing in a spreadsheet and test any of 402 steps in Unity.
+- Worked with choreographers on CSV import and export between spreadsheets and Unity, and built a tool to jump to any of 402 steps to test a move against the music.
+
+### Doodle Cards
+
+**Technical Director**
+Spring 2026
+
+Link: https://www.asa-games.com/doodle-cards/
+
+- Extended the team's developer toolbar for a drawing game played on phones, with mock data for two to six players and a visual stress test of up to 200 battle cards.
+- Reclaimed pooled projectiles when animations stopped early and redrew trails every third frame, with a final update at the point of impact.
+- Designed the first deal to teach players where to look. A card travels from the shared display to each phone, where a tap flips it over. Later rounds use a short reminder.
+- Created the first version of the shared display in Svelte and led its development. Added a rejoin flow that shows returning players whether they had voted.
+- Weighted lead changes and rank shifts so a comeback could win Play of the Game over a larger point gain.
+- Extended the team's developer toolbar with mock data for two to six players and a visual stress test of up to 200 battle cards.
+- Split client state for a multiplayer drawing game into nine Svelte modules behind one API, and loaded 24 phone and display screens on demand.
+- Built the rejoin protocol on top of the team's WebSocket reconnect, in TypeScript and Bun. Returning players could see whether they had voted, while the shared screen restored drawings and battle events.
+- Fixed a timer bug that could advance the round repeatedly after a battle. Wrote 130 tests for disconnects, rejoins, screen refreshes and mid-game exits.
+- Replaced a nested vote count with a single pass, and cached the drawings sent to reconnecting players.
+- Moved undo history on four drawing surfaces to OffscreenCanvas snapshots, which removed a full pixel read per stroke, and made PNG export asynchronous.
+
+### Masterworks of Horror
+
+**Technical Designer**
+USC Advanced Games Project · Spring 2026
+
+Link: https://masterworks-of-horror.itch.io/masterworks-of-horror-the-prologue
+
+- Added two-play lookahead search to the hardest bots. They can play a weaker card first to set up a stronger combination.
+- Invited to demo the game’s AI opponent at the 2026 IEEE Conference on Games.
+- Co-designed cards and built part of the tutorial for a 1v1 Unity game. Added haptic feedback, made replays reproduce matches reliably, and gave the hardest bots two-play lookahead to plan combos.
+
+### Fly Me 2 the Stars
+
+**Technical Designer**
+USC · Team of 2 · Spring 2026
+
+- Built a photo mode in Unreal Engine 5 with C++ and Blueprints for a space exploration story. Adjusting the exposure reveals hidden objects, and each photo records the discovery it shows.
+- Made the story wait for the player. Dialogue moves on when they enter orbit or photograph a discovery, and they can find each planet’s three discoveries in any order.
+- Moved dialogue and its triggers into Google Sheets, so scenes could change without a C++ rebuild.
+
+### Agent Kit
+
+**Creator & Developer**
+Python
+
+Link: https://github.com/WeizhengLiang/agent-kit
+
+- Created a Python toolkit that takes a GitHub issue through implementation, review and CI with Claude Code and Codex. Used it on two personal projects.
+- Wrote a harness that gives AI reviewers both clean patches and patches with known defects. It records which changes they block and which rule they cite.
+- Kept advisory comments from blocking merges. Limited automated fixes to two rounds, and checked that nothing unreviewed was merged except updates from main.
+
+### Personal finance agent
+
+**Independent project**
+NanoClaw
+
+- Run a private NanoClaw agent in Docker for personal finance tasks.
+
+### Final Spark
+
+**Technical Director**
+MFA thesis · 2026–27
+
+Link: https://final-spark-games.github.io/Summer-Prototype/
+
+- Built a design lab in Unity for the first card-battler version. Designers could edit a Google Sheet, reload it in place and replay the same battle to compare.
+- Built a drag-and-drop editor so designers could order fights and rewards without code.
+
+## Education
+
+- M.S. in Game Design and Development, University of Southern California (Expected May 2028)
+- B.A. in Computer Science, Rutgers University–New Brunswick (Jan 2024)
+
+## Skills
+
+- Languages and tools (gameplay): C#, C++, TypeScript, Unity Editor, Wwise, Godot, .NET 8, FishNet, Git
+- Coursework (gameplay): Algorithms (A), Game Engine (A), Computer Animation and Simulation (A), Unreal Engine project in C++
+- Prototyping (technical-design): Unreal Engine 5, C++, Blueprints, Unity, C#, Godot, GDScript, Wwise, Excel
+- Web and networking (technical-design): TypeScript, Svelte, Bun, WebSockets, FishNet, Git
+- Languages (software): TypeScript, Python, C#, C++
+- Tools (software): Svelte, Bun, WebSockets, .NET 8, Linux, Docker, Git, GitHub Actions, Unity, Claude Code, Codex
+- Languages (ai): Python, TypeScript, C#, C++
+- Tools (ai): Linux, Docker, Claude Code, Codex, Git, GitHub Actions, unittest, NanoClaw

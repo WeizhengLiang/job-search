@@ -1,0 +1,10 @@
+company = "Lilith Games"
+role = "Agent 算法工程实习生 (Agent Evaluation Intern)"
+place = "Shanghai"
+url = "https://lilithgames.jobs.feishu.cn/intern/position/7722748171546396982/detail"
+status = "found"
+checked = 2026-12-26
+resume = "ai"
+order = 5
+fit = "Builds test sets, replay runs and graders for agents, close to the owner's benchmark work at Masterworks Studios."
+open_points = ["Wants machine learning, statistics and SQL.", "Three months or more, four days a week.", "Needs a Chinese resume."]

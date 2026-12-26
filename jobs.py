@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""Find internships, keep a record of every posting, and track the ones worth applying to."""
+import argparse, json, re, sys, tomllib, urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date
+from html import unescape
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+STATUSES = ["found", "preparing", "applied", "interview", "offer", "rejected", "closed", "skip"]
+REQUIRED = {"company", "role", "place", "url", "status", "checked", "fit"}
+OPTIONAL = {"pay", "closes", "dates", "resume", "open_points", "posting", "order"}
+SECRETS = {
+    "phone number": r"\(\d{3}\) ?\d{3}-\d{4}",
+    "email address": r"[\w.+-]+@(?:outlook|gmail|usc)\.\w+",
+    "USC ID": r"\b\d{4}-?\d{2}-?\d{4}\b(?=.{0,20}USC)|USC ID\W{0,3}\d{6,}",
+}
+
+
+def ask(url, body=None):
+    data = None if body is None else json.dumps(body).encode()
+    head = {"User-Agent": "job-search/1.0", "Content-Type": "application/json"}
+    with urllib.request.urlopen(urllib.request.Request(url, data, head), timeout=40) as reply:
+        return json.load(reply)
+
+
+def plain(text):
+    return re.sub(r"[ \t]+", " ", unescape(re.sub(r"<[^>]+>", " ", unescape(text or "")))).strip()
+
+
+def posting(key, title, place, url, text="", company=None):
+    return {"id": str(key), "title": title.strip(), "place": place, "url": url, "text": plain(text), "company": company}
+
+
+# One reader for each hiring system. A reader returns every posting on the board.
+def ashby(s):
+    jobs = ask(f"https://api.ashbyhq.com/posting-api/job-board/{s['board']}")["jobs"]
+    return [posting(j["id"], j["title"], j.get("location") or "", j["jobUrl"], j.get("descriptionPlain")) for j in jobs]
+
+
+def greenhouse(s):
+    jobs = ask(f"https://boards-api.greenhouse.io/v1/boards/{s['board']}/jobs?content=true")["jobs"]
+    return [posting(j["id"], j["title"], j["location"]["name"], j["absolute_url"], j.get("content")) for j in jobs]
+
+
+def mihoyo(s):
+    api, found, page = "https://ats.openout.mihoyo.com/ats-portal/v1/job", [], 1
+    while True:
+        body = {"pageNo": page, "pageSize": 100, "channelDetailIds": [1], "hireType": 1}
+        data = ask(f"{api}/list", body)["data"]
+        for j in data["list"]:
+            place = ", ".join(a.get("addressDetail") or "" for a in j.get("addressDetailList") or [])
+            found.append(posting(j["id"], j["title"], place, f"https://jobs.mihoyo.com/#/campus/position/{j['id']}"))
+        if len(found) >= data["total"] or not data["list"]:
+            return found
+        page += 1
+
+
+def mihoyo_text(key):
+    j = ask("https://ats.openout.mihoyo.com/ats-portal/v1/job/info", {"id": key, "channelDetailIds": [1], "hireType": 1})["data"]
+    return plain("\n\n".join(str(j.get(k) or "") for k in ("objectName", "description", "jobRequire", "addition", "deliveryInstructions")))
+
+
+def github_list(s):
+    rows = ask(f"https://raw.githubusercontent.com/{s['board']}/.github/scripts/listings.json")
+    return [posting(j["id"], j["title"], "; ".join(j["locations"]), j["url"], company=j["company_name"])
+            for j in rows if j.get("active") and j.get("is_visible", True)]
+
+
+READERS = {f.__name__: f for f in (ashby, greenhouse, mihoyo, github_list)}
+
+
+def wanted(job, source, rules):
+    title = job["title"]
+    if not re.search(rules["intern"], title, re.I) and not source.get("all_interns"):
+        return False
+    if re.search(rules["skip"], title, re.I):
+        return False
+    words = rules["broad"] if source.get("broad") else rules["work"]
+    return bool(re.search(words, title, re.I) and re.search(source.get("place", "."), job["place"], re.I))
+
+
+def merge(record, source, jobs, today):
+    """Update the record for one source. Return the new and the vanished postings."""
+    new, gone, live = [], [], set()
+    for job in jobs:
+        key = f"{source}/{job['id']}"
+        live.add(key)
+        if key not in record:
+            new.append(key)
+        old = record.get(key, {"first_seen": today})
+        record[key] = {"company": job["company"] or source, "title": job["title"], "place": job["place"], "url": job["url"],
+                       "first_seen": old["first_seen"], "last_seen": today}
+    for key, row in record.items():
+        if key.startswith(f"{source}/") and key not in live and "gone" not in row:
+            row["gone"] = today
+            gone.append(key)
+    return new, gone
+
+
+def load(root=ROOT):
+    return tomllib.loads((root / "sources.toml").read_text(encoding="utf-8"))
+
+
+def openings(root=ROOT):
+    return {p.stem: tomllib.loads(p.read_text(encoding="utf-8")) for p in sorted((root / "openings").glob("*.toml"))}
+
+
+def scan(args):
+    config, path = load(), ROOT / "data/postings.json"
+    record = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    sources = [s for s in config["source"] if not args.source or args.source.lower() in s["name"].lower()]
+    if not sources:
+        sys.exit(f"no source matches {args.source!r}")
+    today, failed = date.today().isoformat(), 0
+
+    def read(s):
+        try:
+            jobs = READERS[s["kind"]](s)
+            return jobs or "the board returned no postings"
+        except Exception as error:  # a broken board must not stop the other boards
+            return f"{type(error).__name__}: {error}"
+
+    with ThreadPoolExecutor(6) as pool:
+        for source, jobs in zip(sources, pool.map(read, sources)):
+            if isinstance(jobs, str):
+                failed += 1
+                print(f"FAILED {source['name']}: {jobs}")
+                continue
+            keep = [j for j in jobs if wanted(j, source, config["rules"])]
+            new, gone = merge(record, source["name"], keep, today)
+            print(f"{source['name']}: read {len(jobs)}, kept {len(keep)}, new {len(new)}, gone {len(gone)}")
+            for mark, keys in (("+", new), ("-", gone)):
+                for key in keys[: args.limit]:
+                    print(f"  {mark} {record[key]['company']} | {record[key]['title']} | {record[key]['place'][:40]} | {key}")
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps(dict(sorted(record.items())), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    for name, o in openings().items():
+        row = record.get(o.get("posting", ""))
+        if row and "gone" in row and o["status"] in STATUSES[:2]:
+            print(f"CLOSED? {name}: the posting left its board on {row['gone']}")
+    return 1 if failed else 0
+
+
+def save(args):
+    """Keep the full text of a posting, because postings disappear."""
+    name, key = args.posting.split("/", 1)
+    source = next((s for s in load()["source"] if s["name"] == name), None)
+    if not source:
+        sys.exit(f"no source is named {name!r}")
+    job = next((j for j in READERS[source["kind"]](source) if j["id"] == key), None)
+    if not job:
+        sys.exit(f"{args.posting} is not on the board now")
+    text = mihoyo_text(key) if source["kind"] == "mihoyo" else job["text"]
+    if not text:
+        sys.exit(f"{name} gives no text. Open {job['url']} and save the text by hand")
+    out = ROOT / "jds" / f"{args.name}.txt"
+    out.write_text(f"{job['title']}\n{job['place']}\n{job['url']}\nSaved {date.today()}\n\n{text}\n", encoding="utf-8")
+    print(out.relative_to(ROOT))
+    return 0
+
+
+def table(items):
+    rows = ["# Shortlist", "", "Made by `python3 jobs.py shortlist`. Edit the files in `openings/`, not this page.", ""]
+    for title, states in (("Active", STATUSES[:5]), ("Finished or skipped", STATUSES[5:])):
+        rows += [f"## {title}", "", "| Role | Place and pay | Closes | Status | Resume | Why it fits | Open points |", "| --- | --- | --- | --- | --- | --- | --- |"]
+        group = [(n, o) for n, o in items.items() if o["status"] in states]
+        for name, o in sorted(group, key=lambda x: (str(x[1].get("closes", "9999")), x[1].get("order", 99), x[0])):
+            place = o["place"] + (f", {o['pay']}" if o.get("pay") else "") + (f". {o['dates']}" if o.get("dates") else "")
+            rows.append(f"| [{o['company']}, {o['role']}]({o['url']}) | {place} | {o.get('closes', '')} | {o['status']} | "
+                        f"{o.get('resume', '')} | {o['fit']} | {' '.join(o.get('open_points', []))} |")
+        rows.append("")
+    return "\n".join(rows)
+
+
+def shortlist(args):
+    (ROOT / "SHORTLIST.md").write_text(table(openings()), encoding="utf-8")
+    for name, o in sorted(openings().items(), key=lambda x: str(x[1].get("closes", "9999"))):
+        if "closes" in o and o["status"] in STATUSES[:2]:
+            print(f"{o['closes']}  {(o['closes'] - date.today()).days:>3} days  {name}")
+    return 0
+
+
+def problems(root=ROOT):
+    found, resumes = [], {"gameplay", "technical-design", "software", "ai"}
+    for name, o in openings(root).items():
+        found += [f"{name}: {k} is missing" for k in sorted(REQUIRED - o.keys())]
+        found += [f"{name}: {k} is not a known field" for k in sorted(o.keys() - REQUIRED - OPTIONAL)]
+        found += [f"{name}: {k} must be a date" for k in ("closes", "checked") if k in o and not isinstance(o[k], date)]
+        if o.get("status") not in STATUSES:
+            found.append(f"{name}: status must be one of {', '.join(STATUSES)}")
+        if "resume" in o and o["resume"] not in resumes:
+            found.append(f"{name}: resume must be one of {', '.join(sorted(resumes))}")
+    if not found and (root / "SHORTLIST.md").read_text(encoding="utf-8") != table(openings(root)):
+        found.append("SHORTLIST.md is old: run python3 jobs.py shortlist")
+    for s in load(root)["source"]:
+        if s["kind"] not in READERS:
+            found.append(f"sources.toml: {s['name']} has an unknown kind")
+    return found
+
+
+def private_data(files):
+    """Find contact details in files that Git tracks."""
+    found = []
+    for path in files:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, FileNotFoundError, IsADirectoryError):
+            continue
+        found += [f"{path.name}: contains a {what}" for what, rule in SECRETS.items() if re.search(rule, text)]
+    return found
+
+
+def check(args):
+    import subprocess
+    names = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    mine = [ROOT / n for n in names.splitlines() if not n.startswith(("jds/", "data/"))]
+    found = problems() + private_data(mine)
+    print("\n".join(found) or f"OK: {len(openings())} openings, {len(load()['source'])} sources")
+    return 1 if found else 0
+
+
+def main(argv=None):
+    cli = argparse.ArgumentParser(description=__doc__)
+    sub = cli.add_subparsers(required=True)
+    p = sub.add_parser("scan", help="read the boards and show what is new or gone")
+    p.add_argument("--source", help="read only the sources whose name contains this text")
+    p.add_argument("--limit", type=int, default=40, help="show at most this many new postings for each source")
+    p.set_defaults(run=scan)
+    p = sub.add_parser("save", help="keep the full text of one posting")
+    p.add_argument("posting", help="the id that scan shows, such as miHoYo/8234")
+    p.add_argument("name", help="the file name in jds/, without .txt")
+    p.set_defaults(run=save)
+    sub.add_parser("shortlist", help="write SHORTLIST.md and show the closing dates").set_defaults(run=shortlist)
+    sub.add_parser("check", help="check the openings, the sources and the private data rule").set_defaults(run=check)
+    args = cli.parse_args(argv)
+    return args.run(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
