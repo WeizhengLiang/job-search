@@ -150,13 +150,13 @@ The repo also contains AI agent plans. Be ready to explain `DialogManager`, `Gam
 | Field | Answer |
 | --- | --- |
 | Email, phone | On the resume |
-| Resume | `applications/riot/Weizheng_Liang_Resume.pdf` |
-| Transcript | `applications/riot/unofficial-transcript.pdf` |
-| Additional documents | `applications/riot/usc-admission-letter.pdf` |
+| Resume | `job-search/riot/Weizheng_Liang_Resume.pdf` |
+| Transcript | `job-search/riot/unofficial-transcript.pdf` |
+| Additional documents | `job-search/riot/usc-admission-letter.pdf` |
 | Graduation year | Other (May 2028) |
 | Education | USC, Master's, "Game Design". Rutgers University, Bachelor's, "Computer Science" |
 | Product | League of Legends |
-| Three written answers | `applications/riot/answers-v3.txt` (version 2 plus the owner's corrections). `answers-v2.txt` and `answers.txt` are older. The longer versions in this file are notes for interviews |
+| Three written answers | `job-search/riot/answers-v3.txt` (version 2 plus the owner's corrections). `answers-v2.txt` and `answers.txt` are older. The longer versions in this file are notes for interviews |
 | 40 hours a week, remote | Yes |
 | LinkedIn, GitHub, website | The links on the resume |
 | Authorized to work in the US | Yes |
@@ -169,10 +169,10 @@ The repo also contains AI agent plans. Be ready to explain `DialogManager`, `Gam
 
 ## Transcript
 
-File: `applications/riot/unofficial-transcript.pdf`, downloaded 2026-12-26. It has the USC ID, so keep it out of every repo.
+File: `job-search/riot/unofficial-transcript.pdf`, downloaded 2026-12-26. It has the USC ID, so keep it out of every repo.
 
 - It says "Master of Science in Computer Science". The resume says Game Design and Development. The owner says they transferred.
-- The admission letter is `applications/riot/usc-admission-letter.pdf`: M.S. in Game Design and Development, School of Cinematic Arts, Fall 2026, dated 2026-02-19.
+- The admission letter is `job-search/riot/usc-admission-letter.pdf`: M.S. in Game Design and Development, School of Cinematic Arts, Fall 2026, dated 2026-02-19.
 - Attach the letter under "additional documents" (optional on the form). It explains why the transcript says Computer Science.
 - The letter is for Fall 2026, but the transcript has no Fall 2026 classes and still shows Computer Science. Settled on 2026-12-25: the owner contacted the advisor and is registered for classes in the Game Design and Development program.
 - USC Spring 2027: classes start January 11. January 8 is the last day to register without a late fee. January 29 is the last day to register.
@@ -181,5 +181,5 @@ File: `applications/riot/unofficial-transcript.pdf`, downloaded 2026-12-26. It h
 ## Before you submit
 
 The public portfolio site now says May 2028 and the right degree (changed 2026-12-25).
-Use the Riot copy in `applications/riot/Weizheng_Liang_Resume.pdf`. The owner approved its content on 2026-12-25. It has the GPA, the courses, the League and TFT ranks, the TFT-style board, the melee system and the Dungball player story. It has the phone number and the personal email.
+Use the Riot copy in `job-search/riot/Weizheng_Liang_Resume.pdf`. The owner approved its content on 2026-12-25. It has the GPA, the courses, the League and TFT ranks, the TFT-style board, the melee system and the Dungball player story. It has the phone number and the personal email.
 Good example for "why Technical Game Design": the Final Spark design lab, where a designer edits a Google Sheet, reloads it and replays the same battle.
