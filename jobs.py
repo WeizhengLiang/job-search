@@ -22,42 +22,54 @@ SECRETS = {
 # These rules know common wordings, not all of them. They read the text in the form that `forms` gives it.
 TIDY = (("’", "'"), (r"\bU\.S\.(?:A\.)?", "US"), (r"`|(?<=\S)\*+|\*+(?=\S)", ""), ("_", " "), (r"\bI'm\b", "I am"), (r"\b([Ww])on't\b", r"\1ill not"),
         (r"\b([Cc])an(?:'t|not)\b", r"\1an not"), (r"n't\b", " not"), (r"'ve\b", " have"), (r"'re\b", " are"), (r"'ll\b", " will"), (r"'d\b", " would"),
-        (r"[ \t\u00a0]+", " "))
+        (r"\b([EeIi])\. ?([ge])\.", r"\1\2"), (r"[ \t\u00a0]+", " "))
 OWNER = r"\b(?:(?:the )?owner|I|he|she|Weizheng(?: Liang)?|(?:(?<=[.!?] )|^)they)(?:,? who)?"
 START = r"""(?:^\W*(?:x\] )?|[.:;,("] ?)"""  # a sentence or a point of a list without a subject, which then means the owner
-ALSO = r"(?:(?:also|already|currently|now|still|never|not|no longer|will|would|can|could|may|might|do|does|did|has|have|[a-z]+ly) ){0,3}"
-SOME = r"(?:(?!(?:about|been|that|to|with|without|whether|if|who|which)\b)[\w'-]+ ){0,4}"  # a few words, such as "a valid blue"
+ALSO = r"(?:(?:also|already|currently|now|still|never|not|no longer|so|therefore|thus|will|would|can|could|may|might|do|does|did|has|have|[a-z]+ly) ){0,3}"
+# A few words, such as "a valid, unrestricted". A comma stands only between two of them, and before no word that starts a new part.
+SOME = (r"(?:(?!(?:about|been|that|to|with|without|whether|if|who|which)\b)\(?[\w-][\w'()/-]*"
+        r"(?:,? (?:and|or)|,(?! (?:no|an?|the|his|her|my|its|their|this|and|or|but|so|it|he|she|I|we|they)\b))? ){0,6}(?<!, )(?<!, and )(?<!, or )")
 TEXT = r"(?:(?! but )[^.\n]){0,80}"
 TOPIC = r"\b(?! (?:rule|question|answer|polic|requirement))"  # "a visa question" is no visa
 PAPER = (r"(?:visas?|green cards?|permits?|passports?|citizenship|nationality|residency|(?:EAD|OPT|CPT|H-?1-?B|[FJ]-?1)(?!-)"
          rf"|(?:work|employment) authori[sz]ation|(?:authori[sz]ation|permission|right) to work){TOPIC}(?! sponsor(?:ship)?\b)")
 STATUS = r"(?:permanent resident|citizen|US person|(?:visa|permit|green card) holder)\b"
-SPONSOR = rf"(?:to be )?sponsor(?:s|ed|ship)?{TOPIC}"
+SPONSOR = rf"(?:to (?:(?:be|provide|offer) )?)?sponsor(?:s|ed|ing|ship)?{TOPIC}"  # also the end of "an employer to sponsor me"
+# The same after "an employer who can"
+SPONSORS = rf"(?:(?:that|who|which) (?:(?:can|could|will|would|must) )?)?{SPONSOR}"
 ALLOWED = r"(?:authori[sz]ed|allowed|permitted|eligible|entitled) to work\b"
 MAY_WORK = rf"(?:{ALLOWED}|(?:authori[sz]ation|permission|right) to work\b|legally work\b)"
 CAN_WORK = rf"{ALSO}(?:(?:can|could|may|will|(?:is|am|are) able to) {ALSO}(?:work|start)|works)\b"
 NEEDED = r"(?:needed|required|necessary)\b"
 YES_NO = r"(?:yes\b(?! ?(?:/|or\b) ?no\b)|no\b(?! (?!(?:I|he|she|not|need)\b)\w)|true\b|false\b|not (?:needed|required|necessary)\b)"
-ANSWER = rf"""(?:[^\n.:|?]|\.(?=[\w,])){{0,120}}[?:=|(][\s|"'>–-]*{YES_NO}"""  # the rest of a question in a form, then its answer
+ON = r"(?:[^\n.:|?]|\.(?=[\w,;)?]| (?-i:[a-z(])))"  # more of a question. A full stop before a small letter ends no sentence
+ANSWER = rf"""{ON}{{0,120}}[?:=|(][\s|"'>–-]*{YES_NO}"""  # the rest of a question in a form, then its answer
+# "The owner lives in Atlantis and" gives its subject to the next verb, unless a part with a subject of its own stands between them.
+OTHER = (r"\b(?:which|that|whose|where|if|whether|unless|when|owner|I|he|she|you)\b"
+         r"|(?:,|\b(?:and|but|so|or|while|because|as|since)) (?:the|this|it|its|they|each|every|all|both|no|applicants|candidates|students)\b")
+SHARED = rf"(?:(?!{OTHER})[^.:;|\n]){{0,120}}?(?:,|,? (?:and|but|or|yet)) "
+WHO = rf"(?:{OWNER} (?:{SHARED})?|{START}(?:lives|studies|graduates|moved|speaks|based|born) {SHARED})"
 SAID = (
-    rf"{OWNER} {ALSO}(?:holds?|held|has|have|had|owns?|got|needs?|requires?) {SOME}(?:{PAPER}|{SPONSOR})",
+    rf"{WHO}{ALSO}(?:holds?|held|has|have|had|owns?|got) {SOME}(?:{PAPER}|{SPONSOR})",
+    rf"{WHO}{ALSO}(?:needs?|requires?) {SOME}(?:{PAPER}|{SPONSORS})",
+    rf"\b(?:needs?|requires?|has|have|had|must) {SOME}(?:to )?sponsor (?:me|him|her|the owner|Weizheng)\b",
     rf"\byou {ALSO}(?:hold|have|own) {SOME}{PAPER}",
     rf"(?:{START}|{OWNER} [^.:;|\n]{{0,80}} and ){ALSO}(?:holds|has|owns|got) {SOME}{PAPER}",
-    rf"{START}{ALSO}needs? {SOME}{SPONSOR}",
-    rf"(?:\byou |{START}){ALSO}(?:(?:needs?|requires?) no|(?:not|never|no longer) (?:needs?|requires?)) {SOME}(?:{PAPER}|{SPONSOR})",
+    rf"{START}{ALSO}needs? {SOME}{SPONSORS}",
+    rf"(?:\byou |{START}){ALSO}(?:(?:needs?|requires?) no|(?:not|never|no longer) (?:needs?|requires?)) {SOME}(?:{PAPER}|{SPONSORS})",
     rf"\b(?:owner's|my) {SOME}{PAPER}",
-    rf"(?:{OWNER}(?: is| am| are|'s)|\byou are) {SOME}(?:{STATUS}|{MAY_WORK}|(?:on|under) {SOME}{PAPER})",
-    rf"(?:{OWNER} |\byou |{START}){CAN_WORK}(?:{TEXT}\bwithout {SOME}(?:{PAPER}|{SPONSOR})| in\b{TEXT}\b(?:{PAPER}|{STATUS}|no {SOME}sponsor))",
-    rf"(?:{OWNER} |{START})(?:can|may|could) legally work\b",
+    rf"(?:{WHO}(?:is|am|are)|{OWNER}'s|\byou are) {SOME}(?:{STATUS}|{MAY_WORK}|(?:on|under) {SOME}{PAPER})",
+    rf"(?:{WHO}|\byou |{START}){CAN_WORK}(?:{TEXT}\bwithout {SOME}(?:{PAPER}|{SPONSOR})| in\b{TEXT}\b(?:{PAPER}|{STATUS}|no {SOME}sponsor))",
+    rf"(?:{WHO}|{START})(?:can|may|could) legally work\b",
     rf"\bno {SOME}sponsor(?:ship)? (?:is |will be )?{NEEDED}",
     rf"\bsponsorship (?:is|will be) (?:not|never|no longer) {NEEDED}",
     rf"\ban? {SOME}{PAPER} (?:meets|covers|satisfies|is enough|needs no|does not (?:need|require))",
 )
 ANSWERED = (
-    rf"\b(?:needs?|requires?) {SOME}sponsor(?:ship)?\b{ANSWER}",
+    rf"\b(?:(?:needs?|requires?) {SOME}{SPONSORS}|ha(?:s|ve) to sponsor){ANSWER}",
     rf"\bsponsorship (?:is )?{NEEDED}{ANSWER}",
     rf"\b{MAY_WORK}{ANSWER}",
-    rf"\b(?:do|does|will|would|is|are|am|can|may) (?:you|I|he|she|the owner) [^\n.:|?]{{0,120}}\b(?:{PAPER}|{STATUS}){ANSWER}",
+    rf"\b(?:do|does|will|would|is|are|am|can|may) (?:you|I|he|she|the owner) {ON}{{0,120}}\b(?:{PAPER}|{STATUS}){ANSWER}",
     r"""^[\s|>*"'-]*(?:visa(?: status)?|(?:work )?permit|work authori[sz]ation|authori[sz]ed in|citizenship|nationality)[^\w\n]*[:=|](?!\W*owner answers)[^\w\n]*\w""",
 )
 # In a file about a posting, these words give the rule of the posting. Everywhere else they mean the owner.
@@ -72,7 +84,11 @@ ANSWERED_IN_NOTES = (
 # "if you are ..." and "the form requires that you are ..." claim nothing. In "if asked, you are ...", the comma ends the condition.
 CONDITION = r"""\b(?:if|unless|whether|when|in case|provided|as long as)\b(?:,[^,.\n]*,)?(?:(?!,(?! (?:and|or)\b))[^.!?:;|"\n])*$"""
 DEMAND = r"\b(?:requires?|confirm|certify|ensure|verify|prove|show)(?: that)? $"
-ASKS = r"\b(?:do|does|will|would|can|may|should) $"
+# A posting that wants a promise, as in "Applicants must confirm that no ...". In "I can confirm that no ...", the owner gives it.
+MUST = (rf"(?:\b(?:must|should|shall|(?:has|have|needs?|required) to|(?:asks?|requires?|wants?) (?:(?!{OWNER}\b)[\w-]+ ){{1,4}}to)\b"
+        rf"(?:(?! but |{OWNER}\b)[^.!?:;|\n]){{0,60}}|(?:{START}|\| )(?:please )?|(?=requires? that))\b(?:confirm|certify|ensure|verify|prove|show|declare|state|requires?)"
+        rf"(?: that\b(?:(?! but |{OWNER}\b)[^.!?:;|\n]){{0,120}})? $")
+ASKS = r"\b(?:do|does|will|would|can|may|should) (?:[\w'-]+ ){0,3}$"
 
 
 def ask(url, body=None):
@@ -331,9 +347,11 @@ def forms(text):
 
 def claims(text, m):
     """False when the match is only a condition, a demand of a posting, or a question."""
-    before, you = text[:m.start()] + re.match(r"\W*", m[0])[0], m[0].lower().startswith("you ")
-    return not (re.search(CONDITION, before[-300:], re.I) or you and re.search(DEMAND, before[-300:], re.I)
-                or re.search(ASKS, before[-300:], re.I) and re.match(r"[^.!\n|]*\?", text[m.end():]))
+    before, you = (text[:m.start()] + re.match(r"\W*", m[0])[0])[-300:], m[0].lower().startswith("you ")
+    owner = re.match(rf"\W*(?:{OWNER}|my)\b", m[0], re.I)
+    return not (re.search(CONDITION, before, re.I) or you and re.search(DEMAND, before, re.I)
+                or not owner and re.search(MUST, before, re.I | re.M)
+                or re.search(ASKS, before, re.I) and re.match(r"[^.!\n|]*\?", text[m.end():]))
 
 
 def names_papers(text, posting=False):

@@ -1,6 +1,7 @@
-import json, tempfile, unittest
+import contextlib, io, json, subprocess, tempfile, unittest
 from datetime import date
 from pathlib import Path
+from unittest import mock
 
 import jobs
 from scripts import cv_from_resume
@@ -150,6 +151,42 @@ class Rules(unittest.TestCase):
             # "if" belongs to another part of the sentence
             ("If asked, the owner holds ", "a blue permit."),
             ("If asked, you hold ", "a blue permit."),
+            # two clauses that share their subject
+            ("The owner lives in Atlantis and needs ", "no sponsor."),
+            ("The owner lives in Atlantis and therefore does not need ", "a sponsor."),
+            ("The owner lives in Atlantis, studies there and will never require ", "sponsorship."),
+            ("I live in Atlantis and need ", "no sponsor."),
+            ("The owner lives in Atlantis and is ", "authorized to work there."),
+            ("The owner lives in Atlantis and can work without ", "sponsorship."),
+            ("The owner works at a studio that makes games and holds ", "a blue permit."),
+            ("- Lives in Atlantis and needs ", "no sponsor."),
+            # more than one word that describes the permit
+            ("The owner holds a valid, unrestricted ", "work permit."),
+            ("The owner holds a valid, unrestricted, open Atlantean ", "work permit."),
+            ("The owner holds a valid and unrestricted Atlantean ", "work permit."),
+            ("- Holds a valid (unrestricted) ", "work permit."),
+            # an employer who sponsors
+            ("I do not need an employer ", "to sponsor me."),
+            ("The owner needs an employer ", "to sponsor a visa."),
+            ("The owner does not need an employer who can ", "sponsor visas."),
+            ("I do not require any company ", "to provide sponsorship."),
+            ("- Does not need anyone ", "to sponsor a visa."),
+            ("No employer has ", "to sponsor me."),
+            ("I can work in Atlantis without an employer ", "to sponsor me."),
+            ("Will you require an employer ", "to sponsor you? No"),
+            ("Will an employer need ", "to sponsor you? No"),
+            ("Do you need ", "to be sponsored? No"),
+            # a full stop that ends no sentence
+            ("Will you require sponsorship for employment (e.g. a work visa)?", " No"),
+            ("Will you require sponsorship for employment (e.g. Atlantean visas)?", " No"),
+            ("Will you require sponsorship for employment (a visa, a permit, etc.)?", " No"),
+            ("Will you require sponsorship from Example Inc. or its partners?", " No"),
+            ("| Do you hold papers (i.e. a blue visa)?", " | Yes |"),
+            # the owner confirms, and no posting demands it
+            ("I can confirm that no ", "sponsorship is required."),
+            ("I would like to confirm that no ", "sponsorship is required."),
+            ("Applicants must confirm their place, but no ", "sponsorship is required."),
+            ("Applicants must confirm their place. No ", "sponsorship is required."),
         )
         postings = (
             'open_points = ["Gives no sponsorship."]',
@@ -178,6 +215,21 @@ class Rules(unittest.TestCase):
             "| Authorized to work in Atlantis | Owner answers |",
             "Sponsorship required? Yes / No",
             "You must be authorized to work in Atlantis: no sponsorship.",
+            "Applicants must confirm that no sponsorship is required.",
+            "Applicants must be able to confirm that they live in Atlantis and that sponsorship is not required.",
+            "The form asks applicants to certify no sponsorship will be needed.",
+            "Please confirm that no sponsorship is required.",
+            "The form requires that no sponsorship is needed.",
+            "The owner likes this role, which is remote and needs a work permit.",
+            "The owner can apply, but applicants must live in Atlantis and need a work permit.",
+            "The owner asks if the role is remote and requires a work permit.",
+            "Ask whether the owner lives in Atlantis and needs a sponsor.",
+            "Does the owner live in Atlantis and need a sponsor?",
+            "Does Example Studio have to sponsor the owner?",
+            "The owner has time, sponsorship is not offered.",
+            "The owner has one offer, no sponsorship.",
+            "The owner has four openings that sponsor visas.",
+            "Does the role have sponsorship? No",
         )
         # In a file of `openings/`, words without a subject are about the posting
         openings = (
@@ -187,6 +239,16 @@ class Rules(unittest.TestCase):
             "".join(('open_points = ["Work permit required: ', 'yes."]')),
             'open_points = ["Has a citizenship requirement.", "Has no visa sponsorship."]',
             'open_points = ["Only apply if you are authorized to work without sponsorship."]',
+            'open_points = ["Applicants must confirm that no sponsorship is required."]',
+            "| Fits well | Applicants must confirm that no sponsorship is required. |",
+            "| Fits well | Confirm that no sponsorship is required. |",
+            'open_points = ["Needs approval", "Blue visa rules apply."]',
+            # wordings that long job descriptions use
+            "Example Studio is unable to sponsor visas for this role, now or in the future.",
+            "Applicants must be currently authorized to work in Atlantis on a full-time basis.",
+            "You will need to show proof of work authorization on your first day.",
+            "This role does not offer sponsorship for a work visa.",
+            "We consider all applicants without regard to citizenship, nationality or visa status.",
         )
         with tempfile.TemporaryDirectory() as folder:
             note, opening = Path(folder) / "note.md", Path(folder) / "openings/x.toml"
@@ -198,10 +260,18 @@ class Rules(unittest.TestCase):
                         path.write_text(text)
                         self.assertEqual(len(jobs.private_data([path])), count)
 
-    def test_saved_postings_say_nothing_about_the_owner(self):
-        for path in sorted((jobs.ROOT / "jds").glob("*.txt")):
-            with self.subTest(path.name):
-                self.assertFalse(jobs.names_papers(path.read_text(encoding="utf-8"), posting=True))
+    def test_check_reads_no_saved_posting(self):
+        claim = "".join(("You are legally ", "authorized to work in Atlantis without sponsorship."))
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            subprocess.run(["git", "init", "-q", folder], check=True)
+            for name, result in (("jds/x.txt", 0), ("data/x.json", 0), ("lessons.md", 1)):
+                path = root / name
+                path.parent.mkdir(exist_ok=True)
+                path.write_text(claim)
+                with self.subTest(name), mock.patch.object(jobs, "ROOT", root), mock.patch.object(jobs, "problems", list), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(jobs.check(None), result)
 
     def test_table_puts_the_first_deadline_on_top(self):
         base = dict(company="C", place="P", url="u", status="found", checked=date(2026, 1, 1), fit="f")
