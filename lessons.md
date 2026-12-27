@@ -31,6 +31,9 @@ Facts that cost time to learn. Add a line with a date when a search teaches some
 - The pages of TikTok, ByteDance, Amazon, IBM, Siemens and most Oracle and UltiPro sites hold no `JobPosting` data. `sheet` shows "text not read" for them, so a person opens them. (2026-12-27)
 - A Greenhouse deadline of January 7 at 00:00 ends on January 6. The text of the Duolingo posting says so too. (2026-12-27)
 - "Applications are accepted at least until" a date is not a closing date. NVIDIA writes this. (2026-12-27)
+- The vanshb03 list hides every address behind go.vansh.nyc. About 1,000 of its links fit and take about ten minutes, so `sheet` reads the newest ones first. (2026-12-27)
+- A list or a board can say "Austin" or "2 Locations" where the company's own page names China or Canada, or another summer. Believe the company's page. (2026-12-27)
+- A company can have several open jobs with one title in one city. TikTok had nine in San Jose. Only the number in the address tells them apart. (2026-12-27)
 
 ## Applying
 
