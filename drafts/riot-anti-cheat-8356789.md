@@ -35,7 +35,7 @@ Use the exact name on your transcript. Riot requires the transcript. Do not list
 
 - Transcript PDF, address, phone number, email address
 - Names of anyone you know at Riot, any Tencent work in the last 12 months, and the personal questions
-- Graduation year: 2028. Authorized to work in the US: yes. Needs sponsorship: no.
+- Graduation year: 2028
 
 ## Refresh before an interview
 

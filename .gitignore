@@ -1,4 +1,4 @@
-# Contact details, legal documents and secrets stay out of Git, also in this private repo.
+# Contact details, legal documents and secrets stay out of Git.
 .env*
 *.pdf
 contact.json
