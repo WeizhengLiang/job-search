@@ -10,5 +10,8 @@ data/references.md
 data/offers/
 data/cache/
 output/
+.venv/
+# The owner's own skills. skills.example.toml shows the form.
+skills.toml
 __pycache__/
 .DS_Store

@@ -1,4 +1,5 @@
-# Where `jobs.py scan` looks. US studio boards are in portals.yml, which career-ops reads.
+# Where `jobs.py scan` and `jobs.py sheet` look. US studio boards for career-ops are in portals.yml.
+# `scan` reads each [[source]] with [rules]. `sheet` reads each [[source]] and each [sheet.*] board with [sheet].
 # place: keep only postings whose place matches. all_interns: every posting on the board is an internship.
 # broad: the list covers all industries, so keep only titles that match rules.broad.
 
@@ -7,6 +8,79 @@ intern = '\bintern(ship)?s?\b|co-?op\b|实习'
 skip = '\bphd\b|mechanical|electrical|manufactur|marketing|financ|accounting|\blegal\b|recruit|\bsales\b|supply|hardware|\basic\b|\bfpga\b|circuit|structural|thermal|法务|运营|营销|投放|原画|文案|编剧|配音|财务|人力'
 work = 'engineer|developer|program|design|technolog|technical|gameplay|tools?\b|\bai\b|agent|software|开发|程序|引擎|技术|工具|策划|算法|研究员|研发'
 broad = '\bgame|gameplay|unity|unreal|graphics|rendering|\bxr\b|\bvr\b|immersive|interactive|creative (tech|dev|eng|cod)|technologist|animation|playtest|avatar|\bagent(s|ic)?\b|technical design'
+
+# Rules for `jobs.py sheet`. A title must match `game` or `software`, and not `skip`.
+# year: drop a title or a list term that names a season or a year, but not the summer of this year.
+# agents: titles about agents, tools and prototypes count 0.8 in the match, other `software` 0.6. `game` titles count 1.0.
+# abroad: a place outside the United States. abroad_city: the same, unless a US state or the United States follows it.
+# us_city: a place in the United States also without its state, so that "San Francisco / London" stays.
+# short: links that hide the real page. never: sites and pages that no program may read. The host in the address that it
+# tests has small letters and no port, and LinkedIn, Indeed and Handshake have other domains than .com.
+[sheet]
+year = 2027
+game = '\bgames?\b|gameplay|\bunity|unreal|graphics|render|\bxr\b|\bvr\b|immersive|interactive|creative (tech|dev|eng|cod)|technologist|animation|playtest|avatar|tech(nical)? (design|art)|(game|level) design|simulation|spatial|3d\b'
+software = 'software|developer|full[- ]?stack|front[- ]?end|back[- ]?end|\bswe\b|\bsde\b|programmer|mobile|\bios\b|android|\bweb\b|platform|tools?\b|\bai (engineer|agent|software)|applied ai|agent(ic|s)?\b|machine learning engineer|developer experience|forward deployed|prototyp|ui engineer|computer vision'
+agents = '\bagent(ic|s)?\b|\btools?\b|\btooling\b|prototyp'
+skip = '\bph\.?d\b|mechanical|electrical|manufactur|marketing|financ|accounting|\blegal\b|recruit|\bsales\b|supply|hardware|\basic\b|\bfpga\b|circuit|structural|thermal|audit|\btax\b|actuar|chemical|civil|biolog|clinical|quant|trading|cyber|security|network eng|firmware|embedded|silicon|analog|materials|business|analyst|(product|program|project) manage|human resources|communications|policy|economics|construction|data (scien|engineer|analy)|research scientist|salesforce|mainframe|high school|\bmba\b|site reliab|devops|concept art|audio|music|producer|quality|\bqa\b|validation|controls|optical|wireless'
+abroad = '\bcanada\b|toronto|montr[eé]al|qu[eé]bec|british columbia|united kingdom|\bu\.?k\b|england|scotland|ireland|\bindia\b|bangalore|bengaluru|hyderabad|\bchina\b|shanghai|beijing|shenzhen|hong kong|taiwan|taipei|japan|tokyo|korea|seoul|singapore|malaysia|indonesia|thailand|vietnam|philippines|australia|sydney|new zealand|israel|tel aviv|\bu\.?a\.?e\b|dubai|qatar|saudi|turkey|egypt|kenya|nigeria|south africa|(?<!new )\bmexico\b|brazil|argentina|colombia|chile|costa rica|europe\b|\bemea\b|\bapac\b|france|germany|spain|barcelona|italy|portugal|netherlands|amsterdam|belgium|luxembourg|switzerland|zurich|austria|poland|warsaw|romania|czech|hungary|serbia|bulgaria|greece|cyprus|ukraine|armenia|sweden|stockholm|denmark|norway|finland|helsinki|estonia|lithuania|latvia|slovenia|croatia|t[uü]rkiye|emirates|abu dhabi|riyadh|pakistan|bangladesh|jamaica|brasil|s[aã]o paulo|m[eé]xico, mex|ciudad de|bogot[aá]|jakarta|mississauga|d[uü]sseldorf|bucharest|belgrade|vilnius|\boslo|bordeaux|auckland|\basia\b|\b(bra|jor|dnk|ltu|kwt|qat|ksa|hkg|nz)\b|^can\b|, ?(on|qc|bc|ab)$|[一-鿿]'
+abroad_city = '\b(london|dublin|cambridge|oxford|manchester|birmingham|edinburgh|vancouver|waterloo|ottawa|calgary|paris|berlin|munich|madrid|lisbon|athens|melbourne|delhi|mumbai|pune|ontario|milan|turin|frankfurt|sofia|cardiff)\b'
+us_city = '\b(new york|nyc|brooklyn|san francisco|bay area|silicon valley|san mateo|palo alto|mountain view|menlo park|sunnyvale|santa clara|cupertino|san jose,? ca|los angeles|burbank|santa monica|culver city|irvine|san diego|seattle|bellevue|redmond|kirkland|portland|austin|dallas|houston|boston|chicago|atlanta|denver|boulder|pittsburgh|philadelphia|baltimore|miami|orlando|raleigh|salt lake city|las vegas|minneapolis|detroit)\b'
+short = '^https?://go\.vansh\.nyc/'
+never = '^https?://([\w-]+\.)*((linkedin|indeed|joinhandshake|handshake)(\.com?)?\.[a-z]{2,}|lnkd\.in|licdn\.com)(/|$)|[/.](log-?in|sign-?in|sso|oauth2?)([/.?#;]|$)'
+
+# Boards that only `sheet` reads, as name = board. All of them answered on 2026-12-27.
+[sheet.greenhouse]
+"Riot Games" = "riotgames"
+"Epic Games" = "epicgames"
+"Roblox" = "roblox"
+"Rockstar Games" = "rockstargames"
+"2K" = "2k"
+"Take-Two Interactive" = "taketwo"
+"Zynga" = "zyngacareers"
+"Bungie" = "bungie"
+"Naughty Dog" = "naughtydog"
+"Sony Interactive Entertainment" = "sonyinteractiveentertainmentglobal"
+"Nintendo" = "nintendo"
+"Scopely" = "scopely"
+"KRAFTON Americas" = "kraftonamericas"
+"Crystal Dynamics" = "crystaldynamics"
+"Discord" = "discord"
+"Forward Networks" = "forwardnetworks"
+"Figma" = "figma"
+"Hangar 13" = "hangar13"
+"Firaxis" = "firaxis"
+"Visual Concepts" = "visualconcepts"
+"Twitch" = "twitch"
+"Disney" = "disney"
+"Hasbro" = "hasbro"
+"Duolingo" = "duolingo"
+"Khan Academy" = "khanacademy"
+
+[sheet.ashby]
+"Genies" = "genies"
+"Notion" = "notion"
+"OpenAI" = "openai"
+"First Resonance" = "first-resonance"
+"Collaborative Robotics" = "cobot"
+"Goaly" = "goaly"
+"Silna Health" = "silnahealth.com"
+"Astrocade" = "astrocade"
+"ElevenLabs" = "elevenlabs"
+"Krea" = "krea"
+"Meshy" = "meshy"
+
+[sheet.lever]
+"Jam City" = "jamcity"
+"Skydance" = "skydance"
+"Theorycraft Games" = "theorycraftgames"
+
+# A Workday board needs its address and the words to search for.
+[sheet.workday]
+"Activision" = { url = "https://xboxgaming.wd1.myworkdayjobs.com/External", search = "2027 Summer Internships" }
+"Blizzard Entertainment" = { url = "https://xboxgaming.wd1.myworkdayjobs.com/Blizzard_External_Careers", search = "2027 Summer Internships" }
+"Unity" = { url = "https://unitytech.wd1.myworkdayjobs.com/Unity", search = "intern" }
+"NVIDIA" = { url = "https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite", search = "intern" }
+"Tencent" = { url = "https://tencent.wd1.myworkdayjobs.com/Tencent_Careers", search = "intern" }
 
 [[source]]
 name = "miHoYo"

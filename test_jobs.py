@@ -1,4 +1,4 @@
-import tempfile, unittest
+import json, tempfile, unittest
 from datetime import date
 from pathlib import Path
 
@@ -59,6 +59,23 @@ class Rules(unittest.TestCase):
             found = "\n".join(jobs.problems(root))
         for part in ("role is missing", "closing is not a known field", "status must be one of"):
             self.assertIn(part, found)
+
+    def test_jobs_found_by_hand(self):
+        good = {"company": "C", "title": "T", "place": "P", "url": "https://example.com", "posted": "2026-12-20", "closes": "2027-01-31", "pay": "$20", "text": "Words"}
+        with tempfile.TemporaryDirectory() as folder:
+            root, path = Path(folder), Path(folder) / "data/found.json"
+            self.assertEqual(jobs.found_problems(root), [])
+            path.parent.mkdir()
+            for text, want in (("[]", ""), (json.dumps([good]), ""), ("[", "not JSON"), ("{}", "must be a list"), ("[1]", "job 1: must be an object"),
+                               (json.dumps([good, good | {"title": ""}]), "job 2: title is missing"), (json.dumps([good | {"salary": "x"}]), "salary is not a known field"),
+                               (json.dumps([good | {"pay": 20}]), "pay must be text"), (json.dumps([good | {"closes": "Jan 31"}]), "closes must be a date"),
+                               (json.dumps([good | {"url": "example.com"}]), "url must start with https://"), (json.dumps([good | {"url": "https://"}]), "url must start with https://"),
+                               (json.dumps([good | {"company": "  "}]), "job 1: company is missing"), (json.dumps([good | {"title": "\t"}]), "job 1: title is missing"),
+                               (json.dumps([good | {"pay": None}]), ""), (json.dumps([good | {"text": "Half \ud83d"}]), "text holds half of a character")):
+                path.write_text(text)
+                found = jobs.found_problems(root)
+                self.assertEqual(len(found), bool(want), text)
+                self.assertIn(want, "".join(found))
 
     def test_contact_details_are_found(self):
         with tempfile.TemporaryDirectory() as folder:
