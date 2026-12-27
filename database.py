@@ -12,7 +12,7 @@
 `update` writes only what a posting says. The status, the notes, the next step and the material belong to the owner.
 """
 
-import copy, fcntl, hashlib, io, json, os, re, sys, tomllib, unicodedata
+import copy, fcntl, hashlib, io, json, os, re, secrets, sys, tomllib, unicodedata
 from collections import Counter
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
@@ -57,6 +57,7 @@ BLANK = {
     "next_on": None,
     "submitted": None,
     "material": None,
+    "more_material": [],  # the folders of other lines that turned out to be this job
     "history": [],  # one entry for each change: at, status, and maybe note, next, next_on. With `was`, `update` made it and not the owner
 }
 
@@ -100,9 +101,10 @@ def put(path, content):
     if path.exists() and path.read_bytes() == content:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    part = path.with_name(f".{path.name}.part")
+    part = path.with_name(f".{path.name}.{secrets.token_hex(8)}.part")
+    file = open(part, "xb")  # always a new file. A link that waits under this name could lead the private data into a public folder
     try:
-        with open(part, "wb") as file:
+        with file:
             file.write(content)
             file.flush()
             os.fsync(file.fileno())
@@ -127,7 +129,13 @@ def odd_fields(job):
     """The fields of a line that have another form than the commands need."""
     kinds = {k: (str, type(None)) if blank is None else type(blank) for k, blank in BLANK.items()} | {"match": (int, float, type(None))}
     odd = [k for k, kind in kinds.items() if not isinstance(job[k], kind)]
-    return odd + ["history"] * ("history" not in odd and not all(isinstance(h, dict) for h in job["history"]))
+    odd += [k for k, kind in (("history", dict), ("more_material", str)) if k not in odd and not all(isinstance(x, kind) for x in job[k])]
+    return odd + ["application"] * (not isinstance(job.get("application", {}), dict))
+
+
+def folders_of(job):
+    """Every folder in material/ that belongs to a job, the main one first."""
+    return [place for place in (job["material"], *job["more_material"]) if place]
 
 
 def read_lines(folder):
@@ -152,8 +160,8 @@ def read_lines(folder):
         if odd := odd_fields(job):
             bad.append(f"{FILE}, line {n}, {job['id']}: {', '.join(odd)} has no usable form")
             continue
-        if job["material"] and leads_away(folder, job["material"]):
-            bad.append(f"{FILE}, line {n}, {job['id']}: its material {job['material']} is outside the database")
+        if away := [place for place in folders_of(job) if leads_away(folder, place)]:
+            bad.append(f"{FILE}, line {n}, {job['id']}: its material {', '.join(away)} is outside the database")
             continue
         found.append(job)
     ids = Counter(job["id"] for job in found)
@@ -228,11 +236,18 @@ OFFICE = r"(?:on-?\s?site|in-?\s?(?:office|person|studio))"
 IS = r"(?:is|are|will be|can be|may be|could be)"
 SEASONAL = r"summer|spring|fall|autumn|winter|20\d\d|paid|unpaid|full|part|time|\d+|weeks?|months?|remote"
 FIELD = r"software|engineer(?:ing)?|develop(?:er|ment)|programming|coding|web|data|science|design|product|research|marketing|business|tech(?:nology|nical)?"
+THE = r"(?:the|this|that|our|your|their|its|all|any|each|every)"
+TALKS = (  # what can be remote while the work is not
+    r"(?:interview(?:s|ing)?|onboarding|orientations?|trainings?|hiring|recruiting|recruitment|selection\s+process|screenings?|assessments?|meetings?"
+    r"|check-?ins?|stand-?ups?|events?|workshops?|sessions?|classes|courses?|lessons?|seminars?|lectures?|webinars?|conferences?|presentations?"
+    r"|mentorships?|mentoring|office\s+hours)"
+)
+OTHER = rf"(?:{TALKS}|applications?|customers?|clients?|users?)(?:\s+(?:process(?:es)?|sessions?|rounds?|calls?|days?|weeks?|phase|period|stages?))*"
 LINK = r"(?:and|but|or|for|with|in|at|from|during|this|so|because|until|only|over|through|due|unless|except)"  # words that end "is virtual"
 YES = [
     re.compile(rule, re.I)
     for rule in (
-        rf"\b(?:fully|100\s?%|100 percent|completely|entirely)[\s-]+remote(?:ly)?\b{THING}",
+        rf"\b(?:fully|100\s?%|100 percent|completely|entirely)[\s-]+remote(?:ly)?\b{THING}(?!\s+{TALKS}\b(?![\s-]+(?:[\w-]+\s+){{0,2}}?{WORK}\b))",
         rf"\bremote{THING}[\s-]+(?:(?!or\b|and\b|teams?\b)[\w/]+[\s-]+){{0,3}}?(?!work\b){WORK}\b",
         # Other words after "virtual" name what the interns make, as in "virtual production internship"
         rf"\bvirtual[\s,-]+(?:(?:{SEASONAL}|{FIELD})[\s,-]+){{0,4}}?(?!work\b){WORK}\b",
@@ -289,23 +304,28 @@ ONE_OF = rf"(?:(?:once|one\s+(?:day|time)|1\s+day)\s+{EACH}\s+(?:\w+\s+)?week\b|
 A_DAY = rf"(?:(?:on|every|each)\s+)+(?:(?:other|second|single)\s+)?{NAMED}\b"
 MORE = rf"\s*(?:,|/|&|and\b|to\b|through\b|[–-])\s*(?:and\s+)?(?:on\s+)?{NAMED}\b"  # another day, so that it is not only one
 TIMES = rf"(?:twice|{MANY}\s+(?:days|times))\s+{EACH}\s+week\b|every\s+other\s+(?:day|week)\b"
+ALONE = r"(?=\s*(?:$|[).,;]))"  # "three days in the office, two remote"
 SOME_DAYS = re.compile(  # remote on two days or more is hybrid, on one day it is nothing
-    rf"\b{MANY}\s+(?:\w+\s+)?{AWAY}\s+(?:work(?:ing)?\s+)?days?\b(?!{SELDOM})"
+    rf"\b{MANY}\s+(?:\w+\s+)?{AWAY}\s+(?:work(?:ing)?\s+)?days?\b(?!{SELDOM})|\b{MANY}\s+remote{ALONE}"
+    rf"|\b(?:partly|partially|semi)[\s-]+remote\b{THING}"
     rf"|\b{MANY}\s+days?\b(?:\s+{EACH}\s+week|/week)?\s+(?:of\s+)?(?:working\s+)?{AWAY}\b{THING}"
     rf"|\b{AWAY}\b\W+(?:{FILL}\s+)*(?:{MANY}\s+days?\b(?!{SELDOM})|{TIMES}|(?:(?:every|each)\s+)?{NAMED}{MORE})"
     rf"|{START}(?:{TIMES}|{A_DAY}{MORE}){CAN}{AWAY}\b",
     re.I,
 )
-PARTLY = re.compile(  # words that make remote work an exception
+A_FEW = (
     rf"\b{AWAY}\b\W+(?:{FILL}\s+)*(?:(?:{DAY}|weeks?|onboarding|orientation)\b|{ONE_OF}|{A_DAY})"
-    rf"|\b(?:one|a|1|single|each|every)\s+(?:\w+\s+)?{AWAY}\s+(?:work(?:ing)?\s+)?{DAY}\b"
+    rf"|\b(?:one|a|1|single|each|every)\s+(?:\w+\s+)?{AWAY}\s+(?:work(?:ing)?\s+)?{DAY}\b|\b(?:one|1)\s+remote{ALONE}"
     rf"|\b(?:{DAY}(?:\s+{EACH}\s+week)?|{ONE_OF})\s+(?:of\s+)?{AWAY}\b"
     rf"|{START}(?:{ONE_OF}|{A_DAY}){CAN}{AWAY}\b"
-    rf"|\b(?:first|last|occasional(?:ly)?|some|limited|sometimes)\s+(?:\w+\s+){{0,3}}?{AWAY}\b",
-    re.I,
 )
-FULL_WEEK = re.compile(
+ONE_DAY_ONLY = re.compile(A_FEW, re.I)
+PARTLY = re.compile(  # words that make remote work an exception
+    rf"{A_FEW}|\b(?:first|last|occasional(?:ly)?|some|limited|sometimes)\s+(?:\w+\s+){{0,3}}?{AWAY}\b", re.I
+)
+FULL_WEEK = re.compile(  # every day of a week, or each week of a summer
     rf"\b{AWAY}\b\W+(?:{FILL}\s+)*(?:(?:five|5)\s+days\b(?!{SELDOM})|mon(?:day)?s?\s*(?:to|through|thru|[–-])\s*fri(?:day)?s?\b)"
+    rf"|\b{AWAY}\b\W+(?:for\s+)?(?:all\s+)?(?:[6-9]|six|seven|eight|nine)\s+weeks\b(?!{SELDOM})"
     rf"|\b(?:five|5)\s+days(?:\s+{EACH}\s+week)?\s*,?\s+(?:(?:fully|completely|entirely)\s+)?{AWAY}\b(?!\s+work)",
     re.I,
 )
@@ -316,6 +336,16 @@ MIX = re.compile(
 ONE_DAY = re.compile(
     rf"\b{AWAY}\b\W+(?:(?:work|on|every|each)\s+)*{NAMED}\b(?!\s*(?:,|/|&|and\b|or\b|to\b|through\b)\s*(?:and\s+|or\s+)?{NAMED})", re.I
 )
+VERB = r"(?:is|are|was|were|(?:will|can|may|could|must|should)\s+(?:\w+\s+)?(?:be|happen|take\s+place)|takes?\s+place|happens?|runs?)"
+NEW_PART = rf"(?:{THE}|you|we|they|it|is|are|was|were|will|but|so|while|because|although|however|{WORK})\b"  # here something else than OTHER can start
+ASIDE = re.compile(  # such as "interviews and training for this role are fully remote", but not "interviews are for a remote role"
+    rf"\b{OTHER}(?:(?:\s*[,/&]|,?\s+(?:and|or)\b)\s*(?:{THE}\s+)?{OTHER})*"
+    rf"(?:\s+(?:for|of|in|during|with|to|at|about|on)(?:\s+(?:{THE}|an?))?(?:\s+(?!{THE}\b|{VERB}\b)[\w’'-]+){{0,4}}?)?"
+    rf"(?:\s*[:–—-]|(?:,?\s+(?:that|which))?\s+{VERB})\s+(?:(?!{NEW_PART})[\w%’'-]+\s+){{0,5}}?{AWAY}\b"
+    rf"(?!\s+(?:(?!(?:and|but|or|so|for|during|in|while|with|at|to)\b)[\w-]+\s+){{0,3}}?{WORK}\b)",
+    re.I,
+)
+WORK_TOO = re.compile(rf"\b{WORK}\s+(?:and|or|&|with|including|plus|after|without)\s+(?:{THE}\s+)?$", re.I)  # before "training is remote"
 NOT = r"\b(?:not|no|nor|never|cannot|unable|without|non|neither|rather than|instead of)\b|n[’']t\b"
 
 
@@ -330,6 +360,11 @@ def says(rules, sentence):
     return False
 
 
+def about_the_work(sentence):
+    """The sentence without what it says about something else that is remote, such as the interviews."""
+    return ASIDE.sub(lambda found: found[0] if WORK_TOO.search(sentence[: found.start()]) else " ; ", sentence)
+
+
 def shares_the_week(sentence):
     """True when the work is remote on two days or more, and at the office on the others."""
     if SOME_DAYS.search(sentence) or MIX.search(sentence):
@@ -340,18 +375,37 @@ def shares_the_week(sentence):
     return len(some) > 1 and bool(office and away) and not ONE_DAY.search(sentence)
 
 
+def remote_place(place):
+    """What a place itself says: "yes", "hybrid", "no" when it takes remote work back or allows only a day of it, or None."""
+    said = []
+    for part in re.split(r"[;•|]", place):  # one place after another, such as "Austin, TX (Hybrid); Remote"
+        left = re.sub(r"(?i)\b(?:non|not|no)[\s-]+(?:an?\s+)?(?:fully\s+)?remote\b", " ", part)
+        if FULL_WEEK.search(left):
+            return "yes"
+        shared = re.search(r"(?i)\bhybrid\b", left) or shares_the_week(left)
+        left = PARTLY.sub(" ; ", SOME_DAYS.sub(" ; ", left))
+        # Beside the word hybrid, remote work must be a choice of its own, as in "Hybrid or Remote"
+        choices = re.split(r"(?i)[,/&]|\b(?:or|and)\b", left) if shared else [left]
+        if any(re.search(r"(?i)\bremote\b", c) and not re.search(r"(?i)\bhybrid\b", c) for c in choices):
+            return "yes"
+        said += ["hybrid"] if shared else ["no"] if re.search(r"(?i)\bremote\b", part) else []
+    return min(said, default=None)  # hybrid comes before no
+
+
 def remote(title, place, text):
     """Say if the work can be done remotely: "yes", "hybrid" or "no". The place and the title count more than the text."""
-    away, here = r"(?i)\bremote\b(?!\s+hybrid)", r"(?i)\bhybrid\b"
-    if re.search(away, re.sub(r"(?i)\b(?:non|not|no|hybrid)[\s-]+remote\b", "hybrid" if re.search(here, place) else "", place)):
+    there, shared = remote_place(place), not FULL_WEEK.search(title) and shares_the_week(title)
+    named = title if FULL_WEEK.search(title) else ONE_DAY_ONLY.sub(" ; ", SOME_DAYS.sub(" ; ", title))
+    if there == "yes":
         return "yes"
-    if re.search(rf"(?i)^\W*remote\b{THING}|[(\[,|/–—-]\s*(?:fully\s+)?remote\b(?=\s*(?:$|[)\],|/–—-]|in\b|us\b|usa\b|only\b))", title):
+    end = r"(?=\s*(?:$|[)\],|/–—-]|(?:in|us|usa|only|or)\b))"
+    if re.search(rf"(?i)^\W*remote\b{THING}|(?:[(\[,|/–—-]|\bor\b)\s*(?:fully\s+)?remote\b{end}", named):
         return "yes"
-    if re.search(here, place) or re.search(r"(?i)[(\[,|/–—-]\s*hybrid\s*(?:$|[)\],|/–—-])", title):
+    if there == "hybrid" or shared or re.search(r"(?i)[(\[,|/–—-]\s*hybrid\s*(?:$|[)\],|/–—-])", title):
         return "hybrid"
     if text is None:
-        return sheet.UNREAD
-    lines = sheet.sentences(text)
+        return there or sheet.UNREAD
+    lines = [about_the_work(s) for s in sheet.sentences(text)]
     if any(ON_SITE.search(s) and not says(YES + HYBRID, s) for s in lines):  # the words about the company count less then
         lines = [s for s in lines if ON_SITE.search(s)]
     half = False
@@ -399,7 +453,7 @@ def priority(job, text, levels):
     place = re.sub(r"(?i)\b(?:remote|hybrid)\b", "", job["place"]).strip(" ;,()/-")
     place = "; ".join(p for p in (place, {"yes": "Remote", "hybrid": "Hybrid"}.get(job["remote"])) if p)
     said = {"kind": job["kind"], "place": place, "title": job["title"], "text": text or ""}
-    if not (words and re.search(words, "\n".join((job["company"], job["title"], job["place"], text or "")), re.I)):
+    if not (words and re.search(words, "\n".join((job["company"], job["title"], job["place"], job.get("pay") or "", text or "")), re.I)):
         for name, conditions in named:
             if all(re.search(rule, said[k], re.I) for k, rule in conditions.items()):
                 return name, names.index(name) + 1
@@ -444,6 +498,7 @@ def unite(keep, other):
     """Put a second line of one job into the first one. Nothing that the owner wrote gets lost."""
     keep["status"], chosen = decided(keep)  # a source shows the job now, so it is not closed because it left
     keep["history"] = sorted(keep["history"] + other["history"], key=lambda h: str(h.get("at"))[:19])
+    places = list(dict.fromkeys(folders_of(keep) + folders_of(other)))
     if keep["material"] and other["material"]:
         keep["history"].append({"at": now().isoformat(), "status": keep["status"], "note": f"more material is in {other['material']}"})
     if keep["history"] and (keep["history"][-1].get("status") != keep["status"] or closed_by_update(keep)):
@@ -451,12 +506,14 @@ def unite(keep, other):
         keep["history"].append(last if chosen else last | {"was": "closed"})  # so that the end of the history always gives the status
     if not keep["next"]:
         keep["next"], keep["next_on"] = other["next"], other["next_on"]
-    for field in ("submitted", "material"):
-        keep[field] = keep[field] or other[field]
+    keep["submitted"] = keep["submitted"] or other["submitted"]
+    keep["material"], keep["more_material"] = places[0] if places else None, places[1:]
     keep["first_seen"] = min((d for d in (keep["first_seen"], other["first_seen"]) if d), default=None)
     keep["sources"] = list(dict.fromkeys(keep["sources"] + other["sources"]))
     keep["open"] = keep["open"] or other["open"]
     add_names(keep, names_of(other))
+    if "application" in keep and "application" in other:
+        keep["application"] = other["application"] | keep["application"]
     for field in other.keys() - BLANK.keys() - keep.keys():
         keep[field] = other[field]
 
@@ -473,7 +530,8 @@ def without_text(job, r, text, rules, unsure):
         fresh = r[field] and (r[field] != r["said"][field] or r[field] != before and not lost)
         if job[field] and not fresh:
             r[field], r["said"][field] = job[field], job["said"].get(field)
-    seen = text is not None and names_of(job) & sheet.keys(r["url"])
+    # Only the address itself tells that nothing changed. The number of the job stays the same when its address becomes another one
+    seen = text is not None and any(isinstance(name, str) for name in names_of(job) & sheet.keys(r["url"]))
     if job["url"] and (seen or sheet.is_short(r["url"], rules) and not sheet.is_short(job["url"], rules)):
         r["url"] = job["url"]
     return r
@@ -512,15 +570,25 @@ def links_in(names, rules):
     return {n for n in names if isinstance(n, tuple) or not sheet.is_short(f"https://{n}", rules)}
 
 
-def shows(r, names, rules):
-    """Say if a row shows the job with these names, when they have at least one in common.
+def titles_of(job):
+    """The words of each title that a row or a line has, from the company's page and from a list."""
+    return {sheet.title_words(title) for title in (job["title"], job.get("said", {}).get("title")) if title}
 
-    A common number in a hiring system is sure, and so is the address of the posting itself, unless its number is another one now.
-    An old link that only led to the job can lead to another one today. So there a number in the address counts too.
+
+def shows(r, job, rules):
+    """Say if a row shows the job of a line, when they have at least one name in common.
+
+    A common number in a hiring system is sure, and so is a known address to which a link of the row leads, unless its number is another
+    one now. A link itself can lead to another posting today. So the other addresses count too: with another number on one site they show
+    two jobs, and so does a link that leads to a new address with a new title.
     """
+    names, end = names_of(job), sheet.keys(r["url"]) - r["given"]
     if numbers_in(names) & r["names"]:
         return True
-    return not sheet.apart(numbers_in(names) if names & r["names"] else links_in(names, rules), r["names"])
+    if names & end:
+        return not sheet.apart(numbers_in(names), r["names"])
+    before = links_in(names, rules) - r["names"]
+    return not sheet.apart(before, r["names"] - names) and (not before or not end or bool(titles_of(r) & titles_of(job)))
 
 
 def connect(lines, rows, rules):
@@ -533,7 +601,7 @@ def connect(lines, rows, rules):
         known |= {name: job for name in names_of(job)}
     for r in rows:
         near = {job["id"]: job for name in names_in(r) if (job := known.get(name))}
-        same = [job for job in near.values() if shows(r, names_of(job), rules)]
+        same = [job for job in near.values() if shows(r, job, rules)]
         keep, *others = sorted(sorted(same, key=lambda j: j["id"]), key=weight, reverse=True) or [None]
         for other in others:  # a row can connect two lines, for example when a run could read a short link at last
             if not sheet.apart(numbers_in(names_of(keep)), numbers_in(names_of(other))):
@@ -552,14 +620,16 @@ def connect(lines, rows, rules):
     free = [job for job in lines if job["id"] not in seen and (job["open"] or not job["sources"])]
 
     def twin(r):
-        titles = {sheet.title_words(r["title"]), sheet.title_words(r.get("said", r)["title"])}
+        titles = titles_of(r)
 
         def like(other):
             return sheet.title_words(other["title"]) in titles and sheet.alike(other, r)
 
         found = [job for job in free if like(job)]
-        if sheet.is_short(r["url"], rules) or len(found) != 1 or any(like(o) for o in rows if o is not r):
+        if len(found) != 1 or any(like(o) for o in rows if o is not r):
             return None  # nobody can say which one it is
+        if sheet.is_short(r["url"], rules) or sheet.is_short(found[0]["url"], rules):
+            return None  # a short link hides which job it shows
         return None if sheet.apart(links_in(names_of(found[0]), rules), r["names"]) else found[0]
 
     for n, (r, job) in enumerate(pairs):
@@ -616,7 +686,7 @@ def merge(lines, texts, rows, report, skills, rules, today):
         if job["id"] in groups or not job["open"] or {*job["sources"]} & report["unsure"]:
             continue
         names = names_of(job)
-        r, why = next((gone[name] for name in names if name in gone and shows(gone[name][0], names, rules)), (None, "it left its source"))
+        r, why = next((gone[name] for name in names if name in gone and shows(gone[name][0], job, rules)), (None, "it left its source"))
         job["open"], job["closes"] = False, r and r["closes"] or job["closes"]
         did["closed"].append((job, why))
         if job["status"] in UNDECIDED:
@@ -669,7 +739,7 @@ def prepare(folder, job, lines, text):
     today = now().date().isoformat()
     if not job["material"]:
         start = f"material/{today}-{slug(job['company'], 40) or 'company'}-{slug(job['title'], 60) or job['id'][-6:]}"
-        taken = {j["material"] for j in lines}
+        taken = {place for j in lines for place in folders_of(j)}
         places = (start + (f"-{n}" if n > 1 else "") for n in count(1))
         job["material"] = next(p for p in places if p not in taken and not (folder / p).exists())
     place = folder / job["material"]
@@ -725,6 +795,9 @@ FIELDS = dict(
 )  # their names here and in application.toml
 
 
+DAYS = ("closes", "follow_up", "active_until")  # the fields of application.toml that hold a day
+
+
 def take_in(path, lines, rules, today):
     """Connect a folder that a person made, with its application.toml, to the job with the same link. Return the job.
 
@@ -749,10 +822,10 @@ def take_in(path, lines, rules, today):
         raise ValueError("history must be a list")
     history = [{"at": when(at(h, "date"), "history"), "note": str(at(h, "what"))} for h in found.pop("history", [])]
     submitted = when(found["submitted"], "submitted") if "submitted" in found else None
-    if found.get("closes", "") != "":
-        found["closes"] = when(found["closes"], "closes")[:10]
-    step, step_on = found.get("next_step") or None, found.get("follow_up")
-    step_on = when(step_on, "follow_up")[:10] if isinstance(step_on, date) or is_time(step_on) else None
+    for name in DAYS:
+        if found.get(name, "") != "":
+            found[name] = when(found[name], name)[: None if name == "active_until" else 10]
+    step, step_on = found.pop("next_step", None) or None, found.pop("follow_up", None) or None
     says = {field: value for field, name in FIELDS.items() if (value := found.pop(name, "").strip())}
     names = sheet.keys(says["url"])
     known = next((j for j in lines if names_of(j) & names), None)
@@ -766,7 +839,7 @@ def take_in(path, lines, rules, today):
         got = sheet.score(job["title"], None, [], rules)
         job |= {"kind": got["kind"], "have": got["have"], "missing": got["missing"], "rules": f"Check: {sheet.UNREAD}"}
         add_names(job, names)
-    for name in ("status", "submitted", "next_step", *(["follow_up"] if step_on else [])):
+    for name in ("status", "submitted"):
         found.pop(name, None)
     # The posting decides about a field that both have, so a value of the person that differs stays here. The link is the same one
     other = {FIELDS[k]: v for k, v in says.items() if v != job[k] and k != "url"}
@@ -882,8 +955,8 @@ def readme(lines):
     for j in in_progress(lines):
         link = f"[{words(j['company'])}, {words(j['title'])}](<{j['url'].replace('>', '%3E').replace('|', '%7C')}>)"
         step = " ".join(words(part) for part in (j["next_on"], j["next"]) if part)
-        folder = f"[{words((j['material'] or '').removeprefix('material/'))}]({quote(j['material'])}/)" if j["material"] else ""
-        cells = (words(j["priority"]), words(j["remote"]), (j["submitted"] or "")[:10], step, j["closes"] or "", folder)
+        folders = " ".join(f"[{words(place.removeprefix('material/'))}]({quote(place)}/)" for place in folders_of(j))
+        cells = (words(j["priority"]), words(j["remote"]), (j["submitted"] or "")[:10], step, j["closes"] or "", folders)
         page.append(f"| {link} | {j['status']} | {' | '.join(cells)} |")
     return "\n".join(page) + "\n"
 
@@ -931,12 +1004,12 @@ def update(folder, root=jobs.ROOT, today=None, send=sheet.send, pause=sheet.PAUS
         lines, levels, refused = load(folder, first=True), levels_or_exit(folder), []  # again, because a run takes minutes
         texts = {job["id"]: text_of(folder, job) for job in lines}
         tracked = jobs.openings(root) if first else waiting_or_exit(folder)
-        lost = sheet.track(rows, tracked)
+        lost = sheet.track(rows, tracked, names_in)  # also by the short link of a list, which `follow` takes out of the names
         waiting = {name: {k: str(tracked[name].get(k, "")) for k in ("company", "role", "place", "url", "status")} for name in lost}
         if not report["unsure"]:  # every source answered, so only the address counts from now on. A later job can have the same name
             waiting = {name: o | {"role": ""} for name, o in waiting.items()}
         did = merge(lines, texts, rows, report, skills, rules, today)
-        places = {job["material"] for job in lines}
+        places = {place for job in lines for place in folders_of(job)}
         for path in sorted(folder.glob("material/*/application.toml")):
             if f"material/{path.parent.name}" not in places:
                 try:
@@ -1061,7 +1134,7 @@ def show(folder, who):
     if not job:
         return 1
     print(named(job))
-    for field in (k for k in job if k not in ("history", "application", "names", "said", "sources")):
+    for field in (k for k in job if k not in ("history", "application", "names", "said", "sources", "more_material")):
         print(f"  {field:<11} {'-' if job[field] in (None, '') else job[field]}")
     print(f"  {'sources':<11} {', '.join(job['sources']) or '-'}")
     print(f"  {'links':<11} {', '.join(n if isinstance(n, str) else ' '.join(n) for n in job['names'])}")
@@ -1073,10 +1146,10 @@ def show(folder, who):
     for h in job["history"] or [{"at": "nothing yet"}]:
         more = [str(h[k]) for k in ("status", "note", "next", "next_on") if h.get(k)]
         print(f"  {h['at']}  {' | '.join(more)}")
-    if job["material"]:
-        print(f"Files in {job['material']}")
-        for path in sorted((folder / job["material"]).rglob("*")):
-            print(f"  {path.relative_to(folder / job['material'])}")
+    for place in folders_of(job):
+        print(f"Files in {place}")
+        for path in sorted((folder / place).rglob("*")):
+            print(f"  {path.relative_to(folder / place)}")
     print(f"Posting\n{text_of(folder, job) or sheet.UNREAD}")
     return 0
 
@@ -1094,6 +1167,9 @@ def check(folder):
             if job[k] is not None and not to_day(job[k])
         ]
         bad += [f"submitted is no time: {job['submitted']!r}"] if job["submitted"] is not None and not is_time(job["submitted"]) else []
+        given = job.get("application", {})
+        bad += [f"application, {k} is no date: {given[k]!r}" for k in DAYS if given.get(k) not in (None, "") and not is_time(given[k])]
+        bad += [f"its folder is missing: {place}" for place in job["more_material"] if not (folder / place).is_dir()]
         for h in job["history"]:
             bad += [] if is_time(h.get("at")) else [f"an entry of its history has no date: {h.get('at')!r}"]
             bad += [] if h.get("status") in (None, *STATUSES) else [f"its history has an unknown status: {h['status']!r}"]

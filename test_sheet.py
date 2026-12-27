@@ -2354,6 +2354,13 @@ class Run(unittest.TestCase):
         code, printed = self.run_sheet()
         self.assertEqual((code, big()), (1, 0))
         self.assertRegex(printed, r"FAILED Big: .*usable form")
+        for odd in ({}, {"bulletFields": ["R1"]}, {"title": "Unity Intern"}, {"externalPath": "/job/Austin/Unity_R9"}, 5):
+            with self.subTest(odd):
+                shutil.rmtree(self.root / "data/cache")
+                pages[0] = {"total": 2, "jobPostings": [found[0], odd]}
+                code, printed = self.run_sheet()
+                self.assertEqual((code, big()), (1, 1), "the job in a usable form still counts")
+                self.assertRegex(printed, r"PARTLY FAILED Big: 1 record without a usable form")
 
     def test_the_check_and_the_sheet_agree_on_found_jobs(self):
         good = {"company": "Hand Studio", "title": "Unity Intern", "place": "Austin, TX", "url": "https://hand.example/9"}

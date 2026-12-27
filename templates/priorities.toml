@@ -21,7 +21,7 @@ text = 'example engine|samplescript'
 name = "3 Atlantis"
 place = 'atlantis'
 
-# A job with one of these words comes last, whatever else fits. So does a job that fits no level.
+# A job with one of these words in its company, title, place, pay or text comes last, whatever else fits. So does a job that fits no level.
 [last]
 name = "4 Last"
 words = 'unpaid|volunteer'

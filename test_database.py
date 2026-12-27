@@ -156,6 +156,106 @@ class Remote(unittest.TestCase):
             "The internship starts with two days of virtual onboarding.",
         )
 
+    def test_a_place_that_names_only_some_remote_days(self):
+        for place in (
+            "Austin, TX (One remote day per week)",
+            "Austin, TX (1 day remote)",
+            "Austin, TX (4 days in the office, 1 remote)",
+            "Austin, TX (remote Fridays)",
+            "Austin, TX (remote on Fridays)",
+            "Austin, TX - remote once a week",
+            "Austin, TX (not a remote role)",
+            "Austin, TX (non-remote)",
+        ):
+            self.check("no", "Text", None, place=place)
+            self.check("yes", "This is a fully remote internship.", place=place)
+        for place in (
+            "Austin, TX (Hybrid - 2 days remote)",
+            "Austin, TX (Hybrid - one remote day per week)",
+            "Austin, TX (Hybrid, remote on Mondays and Fridays)",
+            "Austin, TX (Hybrid: 3 days in the office, 2 remote)",
+            "Austin, TX (3 days in the office, 2 remote)",
+            "Austin, TX (3 days onsite/2 days remote)",
+            "Austin, TX (2 days remote)",
+            "Austin, TX (Remote, 2 days per week)",
+            "Austin, TX (partially remote)",
+            "Hybrid remote in Austin, TX",
+            "Hybrid (remote Fridays); Boston, MA",
+        ):
+            self.check("hybrid", "Text", None, place=place)
+        for place in (
+            "Austin, TX (Hybrid - 2 days remote); Remote",
+            "Austin, TX (Hybrid), Remote",
+            "Austin, TX (Hybrid or Remote)",
+            "Remote/Hybrid",
+            "Remote, Hybrid",
+            "Austin Hybrid or Boston Remote",
+            "Austin, TX or Remote",
+            "Remote (US)",
+            "US - Remote",
+            "Remote, 5 days a week",
+            "Remote (8 weeks)",
+            "Austin (Hybrid) and Boston (Remote)",
+            "Fully remote",
+        ):
+            self.check("yes", "Text", None, place=place)
+
+    def test_a_title_that_names_only_some_remote_days(self):
+        self.check("hybrid", "Text", None, title="Tools Intern (Remote - 2 days a week)")
+        self.check("hybrid", "Text", None, title="Tools Intern (Hybrid - 2 days remote)")
+        self.check("no", "Text", title="Tools Intern (Remote, one day a week)")
+        for title in ("Remote Tools Intern, 5 days a week", "Tools Intern (Remote or Hybrid)", "Tools Intern (Austin or Remote)"):
+            self.check("yes", "Text", None, title=title)
+
+    def test_remote_words_that_are_not_about_the_work(self):
+        self.check(
+            "no",
+            "All interviews are fully remote.",
+            "Training is fully remote.",
+            "Training is 100% remote.",
+            "The training for this role is fully remote.",
+            "Our interview process is quick and fully remote.",
+            "Interviews and onboarding are fully remote.",
+            "The internship interviews are remote.",
+            "The internship orientation is virtual.",
+            "Interviews will be held fully remotely.",
+            "Interviews take place entirely remotely.",
+            "Onboarding is completed remotely.",
+            "Interviews: fully remote",
+            "We have a fully remote hiring process.",
+            "Our customers are fully remote.",
+            "Team meetings are completely remote.",
+            "You will join training sessions that are fully remote.",
+            "Our interviews, which are fully remote, take a week.",
+            "Interviews can be done remotely.",
+            "Office hours are fully remote.",
+            "This internship is on-site in Austin, but all interviews are fully remote.",
+            "This role is in our Austin office and training is fully remote.",
+        )
+        self.check("hybrid", "This is a hybrid role. All interviews are fully remote.")
+        self.check(
+            "yes",
+            "The internship and the training are fully remote.",
+            "Training and the internship are fully remote.",
+            "Training is in Austin, and the internship is fully remote.",
+            "Interviews are for a fully remote role.",
+            "After the training in Austin the role is fully remote.",
+            "This 12-week training program is fully remote.",
+            "This internship, with its interviews, is fully remote.",
+            "All interviews are fully remote. This internship is fully remote.",
+            "We are fully remote.",
+            "Our team is fully remote.",
+            "Fully remote",
+            "This is a fully remote event marketing internship.",
+            "This is a fully remote course design internship.",
+            "This is a fully remote, client-facing position.",
+            "Interviews are short, and the work can be done remotely.",
+            "Interns work remotely for 8 weeks.",
+        )
+
+    def test_a_partly_remote_job_is_hybrid(self):
+        self.check("hybrid", "This role is partially remote.", "This is a partly remote internship.", "The position is semi-remote.")
+
     def test_hybrid_is_its_own_value(self):
         self.check(
             "hybrid",
@@ -211,6 +311,10 @@ class Priority(unittest.TestCase):
             (None, {}, "4 Last"),
             ("This is an UNPAID job.", {"kind": "Game", "place": "Atlantis"}, "4 Last"),
             ("", {"kind": "Game", "place": "Atlantis", "title": "Volunteer Game Intern"}, "4 Last"),
+            ("Fun.", {"kind": "Game", "place": "Atlantis", "pay": "Unpaid"}, "4 Last"),
+            (None, {"kind": "Game", "place": "Atlantis", "pay": "Unpaid"}, "4 Last"),
+            ("Fun.", {"kind": "Game", "place": "Atlantis", "pay": "$30 per hour"}, "1 Games in Atlantis"),
+            ("Fun.", {"kind": "Game", "place": "Atlantis", "pay": None}, "1 Games in Atlantis"),
         ):
             with self.subTest(text, **more):
                 self.assertEqual(self.rank(text, **more), want)
@@ -533,6 +637,34 @@ class Update(Base):
             self.update(2)
         self.assertEqual(self.file(), before)
 
+    def test_a_workday_board_with_one_record_in_another_form_closes_no_job(self):
+        path, site = self.root / "sources.toml", "https://big.wd1.myworkdayjobs.com/"
+        search = f'[sheet.workday]\n"Big" = {{ url = "{site}Site", search = "intern" }}\n[sheet.greenhouse]'
+        path.write_text(path.read_text(encoding="utf-8").replace("[sheet.greenhouse]", search), encoding="utf-8")
+        api = f"{site}wday/cxs/big/Site"
+        found = [
+            {"title": f"Unity Intern {n}", "externalPath": f"/job/Austin/Unity_R{n}", "locationsText": "Austin, TX"} for n in (1001, 1002)
+        ]
+        info = {"location": "Austin, TX", "jobDescription": "Fun." + LONG}
+        self.site.answers |= {api + j["externalPath"]: {"jobPostingInfo": info | {"title": j["title"]}} for j in found}
+        self.site.answers[f"{api}/jobs"] = {"total": 2, "jobPostings": found}
+        self.assertEqual(self.update()[0], 0)
+        self.mark("Unity Intern 1002", "interested")
+        for day, odd in enumerate(
+            ({"bulletFields": ["R1002"]}, {"title": "Unity Intern 1002"}, {"externalPath": "/job/Austin/Unity_R1002"}, {}, 5), 1
+        ):
+            with self.subTest(odd):
+                self.site.answers[f"{api}/jobs"] = {"total": 2, "jobPostings": [found[0], odd]}
+                code, printed = self.update(day)
+                self.assertEqual(code, 1)
+                self.assertRegex(printed, "PARTLY FAILED Big: 1 record without a usable form")
+                self.assertRegex(printed, "Closed: 0 jobs")
+                self.assertEqual([self.job(f"Unity Intern {n}")["open"] for n in (1001, 1002)], [True, True])
+                self.assertEqual(self.job("Unity Intern 1002")["status"], "interested")
+        self.site.answers[f"{api}/jobs"] = {"total": 1, "jobPostings": found[:1]}
+        code, printed = self.update(9)
+        self.assertEqual((code, self.job("Unity Intern 1002")["open"]), (0, False), "now the whole board answers")
+
     def test_a_job_from_another_source_or_with_another_link_is_one_line(self):
         self.update()
         self.mark("Platform", "skipped")
@@ -667,6 +799,27 @@ class Update(Base):
         opening("e", "https://gamma.example/jobs/7", "applied")
         self.update(1)
         self.assertEqual({j["title"]: j["status"] for j in self.lines()}, states)
+
+    def test_an_opening_with_the_link_that_a_list_gives(self):
+        short, page = "https://go.vansh.nyc/a", "https://boards.greenhouse.io/delta/jobs/7"
+        api = GREEN + "delta/jobs?content=true"
+        self.two((short, "Unity Intern", (2026, 12, 20), {"company": "Delta"}))
+        self.opening("a", short, "applied", role="Engineer for museum games", company="Delta")
+        board_there = board((7, "Unity Tools Intern", "Austin, TX", "2026-12-20", "Example engine." + LONG))
+        for first in (page, 400):
+            with self.subTest(first):
+                self.site.answers |= {short: first, api: board_there}
+                _, printed = self.update()
+                self.assertNotRegex(printed, "No job of this run fits")
+                self.assertEqual([j["status"] for j in self.lines() if j["company"] == "Delta"], ["submitted"])
+                self.assertFalse((self.folder / "openings.json").exists())
+            shutil.rmtree(self.folder)
+            shutil.rmtree(self.root / "data/cache")
+        self.site.answers |= {short: page, LIST.format("two/dev"): OSError("cable")}
+        self.assertRegex(self.update()[1], "No job of this run fits these files of openings/.*: a\n")
+        self.site.answers[LIST.format("two/dev")] = [listed(50, short, "Unity Intern", (2026, 12, 20), company="Delta")]
+        self.update(1)
+        self.assertEqual(self.job("Unity Tools Intern")["status"], "submitted", "it waited for its job")
 
     def test_the_openings_of_a_board_that_failed_in_the_first_run(self):
         good, page = self.site.answers[self.ACME], "https://boards.greenhouse.io/acme/jobs/"
@@ -824,6 +977,123 @@ class Update(Base):
                 (page.removeprefix("https://") + "?#" in old["names"], page.removeprefix("https://") + "?#" in new["names"]), (False, True)
             )
 
+    def page(self, title, **more):
+        """A page of a company with the data of one posting."""
+        data = {"@type": "JobPosting", "title": title, "description": "Fun." + LONG} | more
+        return f'<script type="application/ld+json">{json.dumps(data)}</script>'
+
+    def behind(self, link, *steps):
+        """Let one link of the second list lead to a page for each step, as (title, address). Skip the job of the first step."""
+        for day, (title, url) in enumerate(steps):
+            self.site.answers[LIST.format("two/dev")] = [listed(2, link, title, (2026, 12, 24), company="Gamma")]
+            self.site.answers |= {link: url, url: self.page(title)}
+            shutil.rmtree(self.root / "data/cache", ignore_errors=True)
+            _, printed = self.update(day)
+            if not day:
+                self.mark("Gamma", "skipped", "--note", "Mine")
+        return printed, {j["url"]: j for j in self.lines() if j["company"] == "Gamma"}
+
+    def test_a_link_that_redirects_to_another_posting_now(self):
+        for link, one, two in (
+            (
+                "https://gamma.example/careers/intern",
+                ("Tools Intern", "https://gamma.example/job/41"),
+                ("Tools Intern", "https://gamma.example/job/42"),
+            ),
+            (
+                "https://gamma.example/careers/intern",
+                ("Tools Intern", "https://gamma.example/job/41"),
+                ("Unity Intern", "https://gamma.example/job/42"),
+            ),
+            (
+                "https://gamma.example/r/7",
+                ("Tools Intern", "https://jobs.gamma.example/job/41"),
+                ("Tools Intern", "https://jobs.gamma.example/job/42"),
+            ),
+            (
+                "https://gamma.example/careers",
+                ("Tools Intern", "https://gamma.example/job/tools"),
+                ("Unity Intern", "https://gamma.example/job/unity"),
+            ),
+        ):
+            with self.subTest(link, two=two):
+                printed, found = self.behind(link, one, two)
+                self.assertRegex(printed, r"New: 1 job\b")
+                old, new = found[one[1]], found[two[1]]
+                self.assertEqual((old["status"], old["open"], old["history"][-1]["note"]), ("skipped", False, "Mine"))
+                self.assertEqual((new["status"], new["open"], new["history"]), ("new", True, []))
+                name = sheet.address(link)
+                self.assertEqual(
+                    (name in old["names"], name in new["names"]), (False, True), "the link belongs to the job that it shows now"
+                )
+                before = self.file()
+                self.update(1)
+                self.assertEqual(self.file(), before)
+            shutil.rmtree(self.folder)
+
+    def test_an_unread_link_beside_a_link_to_another_posting(self):
+        old, link, page = "https://other.example/x", "https://gamma.example/careers/intern", "https://gamma.example/job/"
+        self.behind(old, ("Tools Intern", page + "42"))
+        self.site.answers[LIST.format("one/dev")] = [listed(3, link, "Tools Intern", (2026, 12, 25), company="Gamma")]
+        self.site.answers |= {link: page + "43", page + "43": self.page("Tools Intern"), old: 403}
+        shutil.rmtree(self.root / "data/cache")
+        self.assertRegex(self.update(1)[1], r"New: 1 job\b")
+        found = {n: j["status"] for j in self.lines() for n in j["names"] if isinstance(n, str) and "/job/" in n}
+        self.assertEqual(found, {"gamma.example/job/42?#": "skipped", "gamma.example/job/43?#": "new"})
+        self.assertEqual(len([j for j in self.lines() if j["company"] == "Gamma"]), 2)
+
+    def test_a_link_that_still_leads_to_the_same_posting(self):
+        for link, one, two in (
+            (
+                "https://gamma.example/r/7",
+                ("Tools Intern", "https://gamma.example/job/41"),
+                ("Tools Intern", "https://gamma.example/job/41/tools"),
+            ),
+            (
+                "https://gamma.example/r/7",
+                ("Tools Intern", "https://gamma.example/job/41"),
+                ("Unity Intern", "https://gamma.example/job/41"),
+            ),
+            (
+                "https://gamma.example/careers",
+                ("Tools Intern", "https://gamma.example/job/tools"),
+                ("Tools Intern", "https://gamma.example/job/new-tools"),
+            ),
+        ):
+            with self.subTest(link, two=two):
+                printed, found = self.behind(link, one, two)
+                self.assertRegex(printed, "New: 0 jobs")
+                self.assertEqual([(j["status"], j["open"], url) for url, j in found.items()], [("skipped", True, two[1])])
+            shutil.rmtree(self.folder)
+
+    def test_a_link_that_a_run_can_follow_for_the_first_time(self):
+        link, page = "https://gamma.example/jobs/7", "https://gamma.example/job/41"
+        self.update()
+        self.mark("Gamma", "skipped")
+        self.site.answers |= {link: page, page: self.page("Platform Tools Intern")}
+        shutil.rmtree(self.root / "data/cache")
+        self.assertRegex(self.update(1)[1], "New: 0 jobs")
+        self.assertEqual([(j["status"], j["url"]) for j in self.lines() if j["company"] == "Gamma"], [("skipped", page)])
+        self.site.answers[link] = 403
+        shutil.rmtree(self.root / "data/cache")
+        self.assertRegex(self.update(2)[1], "New: 0 jobs")
+        self.assertEqual([(j["status"], j["url"]) for j in self.lines() if j["company"] == "Gamma"], [("skipped", page)])
+
+    def test_a_job_behind_an_unread_short_link_joins_no_other_job_by_its_title(self):
+        short, there = "https://go.vansh.nyc/a", self.site.answers[LIST.format("one/dev")]
+        self.two((short, "Unity Intern", (2026, 12, 12), {"company": "Delta"}))
+        self.site.answers |= {short: 400, "https://delta.example/careers/unity": 403}
+        self.update()
+        self.mark("Delta", "skipped")
+        self.site.answers[LIST.format("two/dev")] = OSError("cable")
+        self.site.answers[LIST.format("one/dev")] = there + [
+            listed(8, "https://delta.example/careers/unity", "Unity Intern", (2026, 12, 25), company="Delta")
+        ]
+        for day in (1, 2):
+            self.update(day)
+            found = sorted((j["status"], j["open"], j["url"]) for j in self.lines() if j["company"] == "Delta")
+            self.assertEqual(found, [("new", True, "https://delta.example/careers/unity"), ("skipped", True, short)])
+
     def test_a_short_link_with_a_new_posting_while_the_old_board_fails(self):
         short, page = "https://go.vansh.nyc/a", "https://boards.greenhouse.io/"
         self.two((short, "Tools Intern", (2026, 12, 22), {"company": "Beta", "locations": ["Boston, MA"]}))
@@ -864,6 +1134,24 @@ class Update(Base):
         self.hand(**{k: v for k, v in job.items() if k != "posted"} | {"title": "Unity Tools Intern", "place": "Boston, MA"})
         self.update(1)
         self.assertEqual(self.job("Unity Tools Intern"), now, "what nobody says any more stays as it was")
+
+    def test_a_new_address_counts_when_the_text_is_gone(self):
+        old, new = "https://boards.greenhouse.io/delta/jobs/7", "https://boards.greenhouse.io/deltagames/jobs/7"
+        api = GREEN + "delta/jobs?content=true"
+        self.site.answers[api] = board((7, "Unity Intern", "Austin, TX", "2026-12-20", "Example engine." + LONG))
+        self.two((old, "Unity Intern", (2026, 12, 20), {"company": "Delta"}))
+        self.update()
+        first = self.job("Unity Intern")
+        self.site.answers[api] = 403
+        self.two((old + "?gh_src=x", "Unity Intern", (2026, 12, 20), {"company": "Delta"}))
+        shutil.rmtree(self.root / "data/cache")
+        self.update(1)
+        self.assertEqual(self.job("Unity Intern"), first, "the same address, as another list counts its visits")
+        self.two((new, "Unity Intern", (2026, 12, 20), {"company": "Delta"}))
+        self.update(1)
+        now = self.job("Unity Intern")
+        self.assertEqual((now["id"], now["url"], now["match"]), (first["id"], new, first["match"]))
+        self.assertIn("Example engine", self.main("show", now["id"])[1], "the text of the earlier run stays")
 
     def test_a_list_that_changes_a_job_whose_page_is_silent(self):
         page = "https://gamma.example/jobs/7"
@@ -1108,6 +1396,66 @@ class Application(Base):
         job = next(j for j in self.lines() if j["material"])
         self.assertEqual((job["closes"], job["pay"]), ("2027-01-31", None))
         self.assertEqual(self.update()[0], 0, "the next run can read what this one wrote")
+
+    def test_two_applications_that_turn_out_to_be_one(self):
+        text = self.TEXT.replace("acme/jobs/2", "beta/jobs/5").replace("Gameplay Intern", "Tools Intern").replace('"Acme"', '"Beta"')
+        short = "https://go.vansh.nyc/a"
+        self.two((short, "Tools Intern", (2026, 12, 12), {"company": "Beta LLC", "locations": ["Boston, MA"]}))
+        self.site.answers[short] = 400
+        self.put(text)
+        self.put(text.replace("https://boards.greenhouse.io/beta/jobs/5?utm_source=x", short).replace("reference", "form"), name="other")
+        self.assertEqual(self.update()[0], 0)
+        self.site.answers[short] = "https://boards.greenhouse.io/beta/jobs/5"
+        shutil.rmtree(self.root / "data/cache")
+        for day in (1, 2):
+            self.assertEqual(self.update(day)[0], 0)
+        job = self.job("Tools Intern")
+        self.assertEqual({job["material"], *job["more_material"]}, {"material/by-hand", "material/other"})
+        self.assertLessEqual({"reference", "form"}, job["application"].keys(), "no field gets lost")
+
+    def test_a_field_with_a_day_that_does_not_exist(self):
+        self.update()
+        before = self.file()
+        for name, old in (("follow_up", "follow_up = 2027-01-02"), ("active_until", "active_until = 2027-06-01")):
+            for value in ('"2027-02-30"', '"next week"', "5", '"20270102"'):
+                with self.subTest(name, value=value):
+                    self.assertIn(old, self.TEXT)
+                    self.put(self.TEXT.replace(old, f"{name} = {value}"))
+                    code, printed = self.update()
+                    self.assertEqual((code, self.file()), (1, before))
+                    self.assertRegex(printed, rf"NOT TAKEN IN material/by-hand/application\.toml: {name}")
+        text = self.TEXT.replace("follow_up = 2027-01-02", 'follow_up = "2027-01-02"').replace(
+            "active_until = 2027-06-01", 'active_until = ""'
+        )
+        self.put(text)
+        self.assertEqual(self.update()[0], 0)
+        job = self.job("Gameplay Intern")
+        self.assertEqual((job["next_on"], "follow_up" in job["application"], job["application"]["active_until"]), ("2027-01-02", False, ""))
+        self.assertNotIn("application, ", self.main("check")[1])
+
+    def test_a_folder_of_a_line_that_was_a_second_line_is_not_taken_in_again(self):
+        short = "https://go.vansh.nyc/a"
+        self.two((short, "Tools Intern", (2026, 12, 12), {"company": "Beta LLC", "locations": ["Boston, MA"]}))
+        self.site.answers[short] = 400
+        self.put(self.TEXT.replace("acme/jobs/2", "beta/jobs/5").replace("Gameplay Intern", "Tools Intern").replace('"Acme"', '"Beta"'))
+        self.assertEqual(self.update()[0], 0)
+        self.mark("Beta LLC", "interview", "--note", "Mine")
+        other = next(j["material"] for j in self.lines() if j["company"] == "Beta LLC")
+        self.site.answers[short] = "https://boards.greenhouse.io/beta/jobs/5"
+        shutil.rmtree(self.root / "data/cache")
+        for day in (1, 2, 3):
+            code, printed = self.update(day)
+            self.assertEqual(code, 0, printed)
+            self.assertNotRegex(printed, "(?i)taken in|took in")
+        job = self.job("Tools Intern")
+        self.assertEqual((job["status"], job["material"], job["more_material"]), ("interview", other, ["material/by-hand"]))
+        self.assertEqual(job["application"]["application_id"], "INVENTED-1")
+        self.assertIn("resume.pdf", self.main("show", job["id"])[1], "it shows the files of both folders")
+        page = (self.folder / "README.md").read_text(encoding="utf-8")
+        for place in (other, "material/by-hand"):
+            self.assertIn(f"]({place}/)", page)
+        shutil.rmtree(self.folder / "material/by-hand")
+        self.assertRegex(self.main("check")[1], r"folder is missing: material/by-hand")
 
     def test_a_folder_that_leads_away(self):
         self.update()
@@ -1431,6 +1779,13 @@ class Check(Base):
             ({"material": "/etc"}, "material"),
             ({"material": "material"}, "material"),
             ({"material": "material/../../away"}, "material"),
+            ({"more_material": ["material/nowhere"]}, "material/nowhere"),
+            ({"more_material": ["../away"]}, "outside the database"),
+            ({"more_material": [5]}, "more_material"),
+            ({"application": {"active_until": "2027-02-30"}}, "application, active_until.*2027-02-30"),
+            ({"application": {"follow_up": "soon"}}, "application, follow_up.*soon"),
+            ({"application": {"closes": 5}}, "application, closes.*5"),
+            ({"application": 5}, "application"),
             ({"id": self.job("Tools Intern")["id"]}, "2 times"),
         ):
             with self.subTest(more):
@@ -1571,6 +1926,27 @@ class Whole(Base):
                     self.assertEqual((states["Game Engineer Intern"], states["Tools Intern"]), ("submitted", "skipped"))
                 shutil.rmtree(self.folder)
                 shutil.rmtree(self.root / "data/cache")
+
+    def test_a_link_in_the_place_of_a_temporary_file(self):
+        self.update()
+        self.mark("Tools", "preparing")
+        place = self.folder / self.job("Tools Intern")["material"]
+        (place / "answers.md").unlink()
+        away = self.folder.parent / "public.txt"
+        away.write_text("public")
+        names = [self.folder / n for n in ("jobs.jsonl", "README.md", "job-database.xlsx", "openings.json")]
+        links = [p.with_name(f".{p.name}.part") for p in (*names, place / "answers.md", *(self.folder / "postings").iterdir())]
+        for link in links:
+            link.symlink_to(away)
+        self.site.answers[self.ACME]["jobs"][1]["content"] = "New words"
+        self.mark("Gameplay", "interested", "--note", "Secret")
+        self.mark("Tools", "preparing")
+        self.update(1)
+        self.assertEqual(away.read_text(), "public")
+        self.assertTrue(all(link.is_symlink() for link in links), "a run cleans up only its own files")
+        self.assertFalse(any(p.is_symlink() for p in (*names, place / "answers.md")))
+        self.assertIn("Secret", self.file())
+        self.assertIn("New words", self.main("show", "Gameplay")[1])
 
     def test_a_disk_that_is_full(self):
         self.update()

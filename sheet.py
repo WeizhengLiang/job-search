@@ -873,8 +873,8 @@ def join(rows, rules):
     return [r for r in found if id(r) not in gone]
 
 
-def track(rows, openings):
-    """Copy the status of the openings that the owner tracks.
+def track(rows, openings, names_of=lambda r: r["names"] | r["aliases"]):
+    """Copy the status of the openings that the owner tracks. `names_of` gives the names by which a row can fit the address of an opening.
 
     Without the same address, the company, the title and the city must fit exactly one row, and no number may differ.
     The title of the row can add the words Software Engineer.
@@ -887,7 +887,7 @@ def track(rows, openings):
         names, place = keys(o["url"]), cities(re.sub(r"(?i)\s+or\s+", "; ", o.get("place", "")))
         title = title_words(o["role"])
         titles = title, tuple(sorted({*title, "software", "engineer"}))
-        hits = [r for r in rows if (r["names"] | r["aliases"]) & names]
+        hits = [r for r in rows if names_of(r) & names]
         if not hits:
             hits = [
                 r
@@ -1327,12 +1327,12 @@ class Reader:
         api = f"https://{host}/wday/cxs/{host.split('.')[0]}/{name}/jobs"
 
         def postings(records):
-            named = [j for j in records if not isinstance(j, dict) or j.get("title") and j.get("externalPath")]
-            if records and not named:
+            """The jobs of the answer. A record without a title or an address stays as a bad one, so that the board counts as failed in part."""
+            if records and not any(at(j, "title") and at(j, "externalPath") for j in records):
                 raise Unread("the answer holds no posting in a usable form")
             return each(
-                [j | {"id": j["externalPath"]} if isinstance(j, dict) else j for j in named],
-                lambda j: job(j["id"], j["title"], j.get("locationsText"), url + j["id"]),
+                [j | {"id": j.get("externalPath")} if isinstance(j, dict) else j for j in records],
+                lambda j: job(j["id"], j.get("title"), j.get("locationsText"), url + j["id"]),
             )
 
         async def read():
