@@ -141,6 +141,32 @@ class Readers(unittest.TestCase):
         )
         self.assertIsNone(sheet.page("<html>No data</html>"))
 
+    def test_the_data_of_one_job_on_a_page_with_several(self):
+        page = "https://example.com/careers"
+
+        def text(spot, *jobs):
+            data = [{"@type": "JobPosting", "title": "Tools Intern", "description": f"Job {n}"} | j for n, j in enumerate(jobs, 1)]
+            return (sheet.page(f'<script type="application/ld+json">{json.dumps(data)}</script>', spot) or {}).get("text")
+
+        for what, one, two in (
+            ("the address", {"url": f"{page}#job-123"}, {"url": f"{page}#job-124"}),
+            ("an address with the number in its path", {"url": f"{page}/2/123-tools"}, {"url": f"{page}/2/124-tools"}),
+            ("the number", {"identifier": 123}, {"identifier": "124"}),
+            ("the number with a name", {"identifier": {"name": "Acme", "value": "job-123"}}, {"identifier": {"value": "REQ124"}}),
+        ):
+            for spot, want in (("job-123", "Job 1"), ("job-124", "Job 2"), ("/position/124", "Job 2"), ("job-12", None), ("job-2", None)):
+                self.assertEqual(text(spot, one, two), want, (what, spot))
+        self.assertEqual(text("/jobs/tools", {"url": f"{page}#/jobs/art"}, {"url": f"{page}#/jobs/tools"}), "Job 2", "without a number")
+        for what, jobs_there in (
+            ("nothing tells which job it is", [{}, {}]),
+            ("one job that does not say which", [{}]),
+            ("one other job", [{"url": f"{page}#job-99"}]),
+            ("only the year is equal", [{"url": f"{page}/summer-2027"}]),
+            ("two with this number", [{"identifier": 2027123}, {"identifier": "2027123"}]),
+        ):
+            self.assertIsNone(text("job-2027" if "year" in what else "job-2027123", *jobs_there), what)
+        self.assertEqual(text("", {}, {}), "Job 1", "a link to the page itself takes the first one")
+
     def test_the_place_in_a_page(self):
         def place(*spots):
             data = {"@type": "JobPosting", "title": "Tools Intern", "description": "One", "jobLocation": list(spots)}
@@ -672,6 +698,8 @@ class Match(unittest.TestCase):
             ("Unity", "Unity is a big plus."),
             ("Swift", "iOS (Swift)"),
             ("Go", "Our services are Go-based"),
+            ("Swift", "Experience with ios and swift for mobile development."),
+            ("Unity", "Knowledge of c# and unity for game development."),
         ):
             self.assertTrue(sheet.uses(word.lower(), text), text)
         for word, text in (
@@ -854,6 +882,12 @@ class Rules(unittest.TestCase):
             "Applicants must be pursuing a PhD in graphics and have strong skills in C++.",
             "Students currently enrolled in a PhD program in computer science.",
             "Candidates must currently be enrolled in a PhD program.",
+            "You must be enrolled at the PhD level.",
+            "You must be enrolled in a PhD-level program.",
+            "You must be enrolled at a university in a PhD program.",
+            "You must be enrolled in a program that leads to a PhD.",
+            "You must be enrolled in a PhD program at a PhD-granting institution.",
+            "You must be enrolled in a degree-granting PhD program.",
         ):
             self.assertRegex(self.check(text), "^No: only for PhD students", text)
         for text in (
@@ -902,6 +936,13 @@ class Rules(unittest.TestCase):
             "Candidates must be enrolled at a university that offers a PhD program.",
             "You must be enrolled in a PhD-granting institution.",
             "Must be enrolled in a university offering a PhD program.",
+            "You must be enrolled at a Ph.D.-granting institution.",
+            "You must be enrolled at a doctoral degree-granting university.",
+            "You must be enrolled at a PhD granting institution.",
+            "You must be enrolled at a university that has a PhD program.",
+            "You must be enrolled at a PhD institution.",
+            "You must be enrolled at an institution granting PhD degrees.",
+            "You must be enrolled at a university whose PhD program is accredited.",
         ):
             self.assertEqual(self.check(text), f"Check: {text}")
 
@@ -962,6 +1003,18 @@ class Details(unittest.TestCase):
         ):
             self.assertEqual(sheet.pay(text), want, text)
 
+    def test_the_first_pay_wins_in_each_way_to_write_it(self):
+        for text, want in (
+            ("Pay $45 per hour. Housing stipend of 200 USD - 300 USD.", "$45 per hour"),
+            ("Pay $45 per hour. Housing stipend of $200 - $300.", "$45 per hour"),
+            ("Pay: 20 USD - 86 USD. A bonus of $500 - $1,000.", "20 USD - 86 USD"),
+            ("Pay: $20 - $86. A bonus of USD 500 - USD 1,000.", "$20 - $86"),
+            ("Base salary: $90,000. A bonus of USD 500 - USD 1,000.", "Base salary: $90,000"),
+            ("The hourly rate is $30 - $40 per hour.", "$30 - $40 per hour"),
+            ("The hourly rate is $30 per hour.", "$30 per hour"),
+        ):
+            self.assertEqual(sheet.pay(text), want, text)
+
     def test_deadline(self):
         for text, want in (
             ("Applications close on January 29, 2027.", "2027-01-29"),
@@ -999,6 +1052,11 @@ class Details(unittest.TestCase):
             ("Apply by December 15, 2026 for priority consideration; applications close January 15, 2027.", "2027-01-15"),
             ("Apply by January 15, 2027 for consideration.", "2027-01-15"),
             ("Applications close January 15, 2027, and we encourage you to apply early.", "2027-01-15"),
+            ("Applications open 12/1/2026 and close 1/15/2027 for consideration.", "2027-01-15"),
+            ("Apply by 12/1/2026 for priority consideration and by 1/15/2027 for consideration.", None),
+            ("Applications open 12/1/2026 and close 1/15/2027 for priority consideration.", None),
+            ("Apply by December 15, 2026 (11:59 PM PT) for priority consideration.", None),
+            ("Application deadline: December 1, 2026 (first round; the second round closes on January 5, 2027).", None),
         ):
             self.assertEqual(sheet.deadline(text), (want, bool(want)), text)
 
@@ -1258,7 +1316,7 @@ class Site:
 
     def __call__(self, url, body=None, seconds=None):
         self.asked.append(url)
-        answer = self.answers.get(url, 404)
+        answer = self.answers.get(url, self.answers.get(url.split("#")[0], 404))  # no site sees what follows the hash
         if isinstance(answer, Exception):
             raise answer
         if isinstance(answer, int):
@@ -1580,24 +1638,89 @@ class Run(unittest.TestCase):
         self.assertEqual(len([r for r in self.rows("All") if r["Role"].startswith("Tools Intern")]), 2)
         self.assertRegex(printed, r"1 .*short link.* twice")
 
+    SAVED = "Must know Example engine, samplescript and mockbase."
+    OWN = "https://job-boards.greenhouse.io/acme/jobs/2"  # the link of the job Gameplay Intern on the board of Acme
+
+    def by_hand(self, *found, **answers):
+        """Save jobs with a text and a short link in data/found.json, and run with some answers of the short links."""
+        good = {"company": "Acme", "title": "Gameplay Intern", "place": "Austin, TX", "url": "https://go.vansh.nyc/h", "text": self.SAVED}
+        shutil.rmtree(self.root / "data/cache", ignore_errors=True)
+        (self.root / "data/found.json").write_text(json.dumps([good | f for f in found]))
+        self.site.answers |= {f"https://go.vansh.nyc/{k}": v for k, v in answers.items()}
+        return self.run_sheet()[1]
+
+    def saved(self, role="Gameplay Intern"):
+        return sorted((r["Apply"], r["Source"]) for r in self.rows("All") if r["Role"] == role)
+
+    def posted(self, **more):
+        """A page that shows a job."""
+        data = {"@type": "JobPosting", "title": "Gameplay Intern", "description": "Fun." + LONG} | more
+        return f'<script type="application/ld+json">{json.dumps(data)}</script>'
+
     def test_a_short_link_that_a_person_found_and_the_board_make_one_row(self):
-        text = "Must know Example engine, samplescript and mockbase."
-        hand = {"company": "Acme", "title": "Gameplay Intern", "place": "Austin, TX", "url": "https://go.vansh.nyc/h", "text": text}
-        (self.root / "data/found.json").write_text(json.dumps([hand]))
-        green = "https://boards.greenhouse.io/acme/jobs/"
-        for what, answers, want in (
-            ("the board", {"h": green + "2"}, [(green + "2", "found by hand, Acme board")]),
-            ("a page that counts visits, then the board", {"h": "https://count.example/9"}, [(green + "2", "found by hand, Acme board")]),
-            ("no answer", {"h": 400}, [("https://go.vansh.nyc/h", "found by hand"), (green.replace("//", "//job-") + "2", "Acme board")]),
+        green, one = "https://boards.greenhouse.io/acme/jobs/2", [(self.OWN, "found by hand, Acme board")]
+        self.site.answers |= {
+            "https://count.example/9": green,
+            "https://list.example/jobs/3": self.posted(),
+            "https://acme.example/jobs/gameplay-intern": "<html></html>",
+        }
+        for what, answer, want in (
+            ("the board", green, one),
+            ("a page that counts visits, then the board", "https://count.example/9", one),
+            ("the board, from two short links", green, one),
+            ("a page of another company that shows the job", "https://list.example/jobs/3", one),
+            ("a page of the company without data", "https://acme.example/jobs/gameplay-intern", one),
+            ("no answer", 400, [("https://go.vansh.nyc/h", "found by hand"), (self.OWN, "Acme board")]),
         ):
-            shutil.rmtree(self.root / "data/cache", ignore_errors=True)
-            self.site.answers |= {"https://count.example/9": green + "2"} | {f"https://go.vansh.nyc/{k}": v for k, v in answers.items()}
-            _, printed = self.run_sheet()
-            rows = [r for r in self.rows("All") if r["Role"] == "Gameplay Intern"]
-            self.assertEqual(sorted((r["Apply"], r["Source"]) for r in rows), sorted(want), what)
-            mine = next(r for r in rows if "found by hand" in r["Source"])
+            printed = self.by_hand({}, *[{"url": "https://go.vansh.nyc/i"}] * ("two" in what), h=answer, i=green)
+            self.assertEqual(self.saved(), sorted(want), what)
+            mine = next(r for r in self.rows("All") if "found by hand" in r["Source"])
             self.assertEqual(mine["Skills that match"], "Example engine, Samplescript, Mockbase", "the text that the person saved stays")
             self.assertNotRegex(printed, "earlier day", what)
+
+    def test_a_short_link_in_capital_letters(self):
+        for url in ("HTTPS://go.vansh.nyc/h", "https://GO.vansh.nyc/h"):
+            self.site.answers[url] = "https://boards.greenhouse.io/acme/jobs/2"
+            self.by_hand({"url": url})
+            self.assertEqual(self.saved(), [(self.OWN, "found by hand, Acme board")], url)
+
+    def test_a_saved_job_that_is_over_does_not_hide_the_open_job_of_the_board(self):
+        self.site.answers[GREEN + "acme/jobs?content=true"]["jobs"][1]["application_deadline"] = "2027-01-28"
+        self.site.answers["https://list.example/jobs/3"] = self.posted()
+        for answer in ("https://boards.greenhouse.io/acme/jobs/2", "https://list.example/jobs/3"):
+            for more in ({"closes": "2026-12-24"}, {"text": self.SAVED + " Applications close December 24, 2026."}):
+                self.by_hand(more, h=answer)
+                self.assertEqual(self.saved(), [(self.OWN, "Acme board")], (answer, more))
+                self.assertEqual(self.roles()["Gameplay Intern"]["Closes"].date(), date(2027, 1, 28))
+        self.by_hand({"closes": "2027-01-10"}, h="https://boards.greenhouse.io/acme/jobs/2")
+        self.assertEqual(self.saved(), [(self.OWN, "found by hand, Acme board")])
+
+    def test_two_saved_jobs_whose_short_links_lead_to_one_page_stay_two(self):
+        two = [{"company": "Studio", "title": f"{w} Intern", "url": f"https://go.vansh.nyc/{k}"} for k, w in (("p", "Unity"), ("q", "Unreal"))]
+        for page, answer in (
+            ("https://studio.example/login", "<html></html>"),
+            ("https://studio.example/check?return=/jobs/1", "<html></html>"),
+            ("https://studio.example/careers", self.posted()),
+            ("https://studio.example/welcome", "<html></html>"),
+            ("https://studio.example/v2/unity-and-unreal-internships", "<html></html>"),
+            ("https://studio.example/jobs/5", 403),
+            ("https://studio.example/jobs/5", 404),
+        ):
+            self.site.answers |= {"https://count.example/p": page, "https://count.example/q": page, page: answer}
+            for over in ({"p": page, "q": page}, {"p": "https://count.example/p", "q": "https://count.example/q"}):
+                self.by_hand(*two, **over)
+                links = {r["Role"]: r["Apply"] for r in self.rows("All") if r["Company"] == "Studio"}
+                self.assertEqual(links, {"Unity Intern": "https://go.vansh.nyc/p", "Unreal Intern": "https://go.vansh.nyc/q"}, (page, answer))
+
+    def test_a_short_link_keeps_its_address_when_its_site_gives_no_posting_data(self):
+        for n in (1, 2, 3):
+            self.two((f"https://acme.example/art/{n}", f"Unity Intern {n}", (2026, 12, 20), {"company": f"Quiet {n}"}))
+            self.site.answers[f"https://acme.example/art/{n}"] = "<html></html>"
+        self.site.answers["https://acme.example/jobs/gameplay-intern"] = "<html></html>"
+        self.by_hand({}, h="https://acme.example/jobs/gameplay-intern")
+        for n in range(3):
+            self.assertEqual(self.saved(), [(self.OWN, "found by hand, Acme board")], n)
+            self.run_sheet(TODAY + timedelta(n))
 
     def test_a_link_in_capital_letters_can_be_clicked(self):
         url = "HTTPS://hand.example/1"
@@ -1610,10 +1733,36 @@ class Run(unittest.TestCase):
     def test_two_jobs_on_one_page_stay_two_rows_and_ask_for_it_once(self):
         page = "https://example.com/careers"
         self.two(*((f"{page}#job-{n}", "Unity Intern", (2026, 12, 20), {"company": "Hash"}) for n in (123, 124)))
-        self.site.answers |= {f"{page}#job-{n}": "<html></html>" for n in (123, 124)}
+        self.site.answers[page] = "<html></html>"
         self.run_sheet()
         self.assertEqual(sorted(r["Apply"] for r in self.rows("All") if r["Company"] == "Hash"), [f"{page}#job-123", f"{page}#job-124"])
         self.assertEqual(len([u for u in self.site.asked if u.startswith(page)]), 1, "a site never sees what stands after the hash")
+
+    def test_two_jobs_on_one_page_take_only_their_own_data(self):
+        page, moved = "https://example.com/careers", "https://www.example.com/en/careers/"
+        self.two(*((f"{page}#job-{n}", "Unity Intern", (2026, 12, 20), {"company": f"Hash {n}"}) for n in (123, 124)))
+
+        def data(*found):
+            jobs_there = [{"@type": "JobPosting", "title": "Unity Intern", "description": f"Pay is ${n} per hour."} | more for n, more in found]
+            return f'<script type="application/ld+json">{json.dumps(jobs_there)}</script>'
+
+        over = {"validThrough": "2026-12-01"}
+        for what, answer, pays in (
+            ("both", data((23, {"url": f"{page}#job-123"}), (24, {"identifier": "124"})), ["$23 per hour", "$24 per hour"]),
+            ("another job that is over", data((99, over)), ["not given"] * 2),
+            ("another job that is over, with a number", data((99, over | {"identifier": "99"})), ["not given"] * 2),
+            ("a job that is over, and one of them", data((99, over), (24, {"identifier": "job-124"})), ["not given", "$24 per hour"]),
+        ):
+            for answers in ({page: answer}, {page: moved, moved: answer}):
+                shutil.rmtree(self.root / "data/cache", ignore_errors=True)
+                self.site.answers |= answers
+                for day in (TODAY, TODAY, TODAY + timedelta(1)):
+                    self.run_sheet(day)
+                    rows = self.companies()
+                    self.assertEqual([rows.get(f"Hash {n}", {}).get("Pay") for n in (123, 124)], pays, (what, day))
+                    for n in (123, 124):
+                        self.assertRegex(rows[f"Hash {n}"]["Apply"], rf"^https://(www\.)?example\.com/(en/)?careers/?#job-{n}$")
+                    self.assertLessEqual(max(Counter(u.split("#")[0] for u in self.site.asked if "example.com/" in u).values(), default=0), 1)
 
     def test_a_job_that_is_newer_than_the_kept_board(self):
         self.run_sheet()

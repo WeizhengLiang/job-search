@@ -8,7 +8,6 @@ sources.toml, the skills in skills.toml.
 import asyncio, hashlib, json, re, sys, time, tomllib
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import suppress
 from datetime import date, datetime, timedelta, timezone
 from html import unescape
 from http.client import IncompleteRead
@@ -148,9 +147,11 @@ def pay(text):
         rf"\$\s?{NUMBER}(?:{UNIT}|\s?USD)?\s*(?:(?:--?|–|—|to)\s*\$?\s?{NUMBER}|and\s\$\s?{NUMBER})(?:{UNIT}|\s?USD\b)?",
         rf"(?:\bUSD\s?{NUMBER}|(?<![\w.,$]){NUMBER}\s?USD\b)(?:{UNIT})?\s*(?:--?|–|—|to)\s*(?:USD\s?)?{NUMBER}(?:{UNIT}|\s?USD\b)?",
         rf"\$\s?{NUMBER}{UNIT}",
-        rf"\b(?:(?:hourly|monthly|annual|weekly|base)\s(?:\w+\s)?(?:rate|pay|salary|wage|compensation)|salary for this)\b[^.$\n]{{0,60}}\$\s?{NUMBER}",
+        rf"\b(?:(?:hourly|monthly|annual|weekly|base)\s(?:\w+\s)?(?:rate|pay|salary|wage|compensation)|salary for this)\b[^.$\n]{{0,60}}(\$\s?{NUMBER})",
     )
-    found = next((m for rule in rules if (m := re.search(rule, text or "", re.I))), None)
+    matches = [m for rule in rules if (m := re.search(rule, text or "", re.I))]
+    # The amount that comes first in the posting wins. The last rule also takes the words before its amount, so its group counts
+    found = min(matches, key=lambda m: m.start(m.lastindex or 0), default=None)
     return re.sub(r"\s+", " ", found[0]).strip() if found else None
 
 
@@ -177,11 +178,13 @@ def deadline(text):
     """
     sure, unsure = [], []
     for s in sentences(re.sub(r"(?i)\b([ap])\.m\.", r"\1m", text or "")):
-        start = 0
-        for found in re.finditer(rf"(?:{DATE})(?:[^.,;\n]{{0,50}}?\bconsideration\b)?", s, re.I):  # such as "for priority consideration"
+        start, dates = 0, list(re.finditer(DATE, s, re.I))
+        for found, after in zip(dates, [d.start() for d in dates[1:]] + [len(s)]):
             remark = re.match(r"\s*\([^)]*\)", s[found.end() :])  # such as (first round)
-            about = s[start : found.start()] + found[0] + (remark[0] if remark else "")
-            start = found.end()
+            # such as "for priority consideration". It belongs to this date only, so it ends before the next one
+            aim = re.match(r"[^.,;\n]{0,50}?\bconsideration\b", s[found.end() : after], re.I)
+            about = s[start : found.start()] + "".join(m[0] for m in (remark, aim) if m)
+            start = found.end() + (aim.end() if aim else 0)
             if not re.search(rf"{LAST_DAY}(?:(?!20\d\d)[^.\n]){{0,30}}$", s[: found.start()], re.I) or re.search(FIRST_ROUND, about):
                 continue
             if end := day(found[0]):
@@ -356,8 +359,32 @@ def spots(places):
     return "; ".join(dict.fromkeys(found))
 
 
-def page(html):
-    """The JobPosting data that a page holds for search engines, or None."""
+def last_number(name):
+    """The last number in an address or a name, such as 123 for job-123 and for /jobs/123-tools. A year does not count."""
+    found = [re.sub("^[a-z]+", "", w) for w in re.findall(r"[a-z0-9]*\d[a-z0-9]*", name.lower()) if not re.fullmatch(r"20\d\d", w)]
+    return found[-1] if found else None
+
+
+def page(html, spot=""):
+    """The JobPosting data that a page holds for search engines, or None. Of several jobs, take the first one.
+
+    `spot` is what follows the hash of a link, such as job-123, when it names a job. The page can show many jobs then, so only the data
+    with this spot or its number counts. Data that does not say which job it is could close the wrong one.
+    """
+    if not spot:
+        return next((found for _, found in postings(html)), None)
+
+    def fits(name):
+        front, _, after = str(name).partition("#")
+        own = after or re.sub(r"(?i)^https?://[^/?]+", "", front)
+        return own == spot or last_number(spot) is not None and last_number(own) == last_number(spot)
+
+    found = [j for names, j in postings(html) if any(fits(name) for name in names if isinstance(name, (str, int)))]
+    return found[0] if len(found) == 1 else None
+
+
+def postings(html):
+    """Each JobPosting that a page holds for search engines, as its names (its address and its number) and the job."""
     for block in re.findall(r"(?is)<script[^>]*application/ld\+json[^>]*>(.*?)</script>", html):
         try:
             waiting = [json.loads(re.sub(r"^\s*<!--|-->\s*$", "", block), strict=False)]
@@ -370,8 +397,9 @@ def page(html):
             elif isinstance(j, dict) and "JobPosting" in str(j.get("@type")):
                 base = j["baseSalary"] if isinstance(j.get("baseSalary"), dict) else {}
                 money = base["value"] if isinstance(base.get("value"), dict) else {"value": base.get("value")}
-                text = string(j.get("description"))
-                return job(
+                text, number = string(j.get("description")), j.get("identifier")
+                names = j.get("url"), number.get("value") if isinstance(number, dict) else number
+                yield names, job(
                     "",
                     words(j.get("title")),
                     spots(j.get("jobLocation")),
@@ -383,7 +411,6 @@ def page(html):
                 )
             elif isinstance(j, dict):
                 waiting += several(j.get("@graph"))
-    return None
 
 
 def row(company, title, place, url, sources, text=None, posted=None, closes=None, pay=None, sponsorship=None, degrees=None, **_):
@@ -594,17 +621,32 @@ def in_us(place, rules, other=""):
 NOISE = r"utm_|gh_src|ref$|source$|src$|lever-|embed$|ats$|icims$|mobile$|needsredirect$|lang$|nl$|fr$"
 
 
+def spot(url):
+    """What follows the hash of an address, when it can name a job, such as #/position/1 or #job-1. Else nothing."""
+    after = urlsplit(url).fragment
+    return after if re.search(r"[/\d]", after) else ""
+
+
 def address(url, path=None, noise=NOISE):
     """An address without the words that only count visits. Capital letters stay, because they can tell two jobs apart."""
     parts = urlsplit(url)
     rest = urlencode(sorted((k, v) for k, v in parse_qsl(parts.query) if not re.match(noise, k, re.I)))
     host = (parts.hostname or "").removeprefix("www.")
-    spot = parts.fragment if re.search(r"[/\d]", parts.fragment) else ""  # it can name the job, such as #/position/1 or #job-1
-    return f"{host}{parts.path if path is None else path}?{rest}#{spot}"
+    return f"{host}{parts.path if path is None else path}?{rest}#{spot(url)}"
+
+
+def is_short(url, rules):
+    """True for a link that hides the real page. Capital letters in https or in the host change nothing."""
+    return bool(re.search(rules["short"], small_host(url)))
 
 
 def site(url):
     return (host_of(url) or "").removeprefix("www.")
+
+
+def onward(url, location):
+    """The address after a redirect. What follows the hash stays, as in a browser, because the site never saw it."""
+    return f"{location}#{spot(url)}" if spot(url) and "#" not in location else location
 
 
 def gate(url):
@@ -694,6 +736,11 @@ def numbers(name):
     return host, *({w for w in re.findall(r"\w*\d\w*", part) if not re.fullmatch(r"20\d\d", w)} for part in (path, rest))
 
 
+def names_job(url, titles):
+    """Say if an address names one job, by a number or by one of these words of a title in its path."""
+    return any(numbers(address(url))[1:]) or not {*titles}.isdisjoint(re.findall(r"[a-z0-9+#]+", urlsplit(url).path.lower()))
+
+
 def apart(a, b):
     """Say if two rows, as sets of names, have different numbers in one hiring system or on one site, so that they show two jobs."""
     for one in a:
@@ -719,6 +766,8 @@ def different(urls):
 
 def combine(old, new):
     """Put what a second row knows into the first one."""
+    if old.get("short") and new.get("board"):  # nobody chose the address behind a short link, so the company's own link is better
+        old["url"], old["short"] = new["url"], False
     old["names"] |= new["names"]
     old["urls"] = different(old["urls"] + new["urls"])
     old["posted"] = min((d for d in (old["posted"], new["posted"]) if d), default=None)
@@ -749,7 +798,7 @@ def join(rows, rules):
     """
     found, groups, gone = join_names(rows), defaultdict(list), set()
     for r in found:
-        if not re.search(rules["short"], r["url"]):
+        if not is_short(r["url"], rules):
             groups[title_words(r.get("said", r)["title"])].append(r)
     for group in groups.values():
         for r in group:
@@ -814,7 +863,7 @@ KNOWS = (
     r"(?i)(?:\b(?:in|with|using|like|such as|knows?|learn|uses?|via)|\be\.g\.,?"
     r"|\b(?:knowledge|understanding|use|usage|grasp|command|mastery|fundamentals|basics|familiarity|experience|years|versions?) of)\s+$"
 )
-# What follows a name in small letters. "python and go." names a language, "Learn Python and go to conferences" does not
+# What follows go in small letters after another name. "python and go." names a language, "Learn Python and go to conferences" does not
 LIST_GOES_ON = r"[ \t]*(?:$|[^\w\s-]|\n|(?:and|or|is|are)\b)"
 VALUES = r"(?i)\b(?:values|principles|believe|spirit|sense|trust|respect|integrity|belonging)\b"  # the words around unity as a value
 
@@ -827,12 +876,10 @@ def uses(pattern, text):
         before, after = text[max(0, found.start() - 40) : found.start()], text[found.end() : found.end() + 40]
         if re.search(r"\w$", before):
             continue  # the end of a longer word, such as community
-        small = found[0].strip()[0].islower()
-        if re.match(rf"{NEAR}{TECH}|\s*\({TECH}", after):
+        verb = found[0].strip() == "go" and not re.match(LIST_GOES_ON, after) and not re.match(OWN, after)
+        if re.match(rf"{NEAR}{TECH}|\s*\({TECH}", after) or re.search(TECH + NEAR + "$", before) and not verb:
             return True
-        if re.search(TECH + NEAR + "$", before) and (not small or re.match(LIST_GOES_ON, after) or re.match(OWN, after)):
-            return True
-        if small:
+        if found[0].strip()[0].islower():
             continue
         if re.match(OWN, after) or re.search(WRITES, before):
             return True
@@ -940,10 +987,12 @@ DOCTOR = rf"(?:{PHD})"
 STUDENTS = r"\s+(?:degree\s+)?(?:students?|candidates?|interns?|researchers?)\b"
 KIND = r"(?:(?:an?|the|your|current|full[- ]time|active|enrolled|accredited|\w+[- ]year)\s+)*"
 WHO = r"(?i)^(?:[^:.]{1,40}:\s*)?(?:(?:the |all |our )?(?:you|candidates?|applicants?|students?|interns?)\s+)?"
+# A school with a PhD program takes other students too: "a university that offers a PhD", "a PhD-granting institution"
+SCHOOL_HAS = r"offer\w*|(?<!-)(?:grant|award|conferr|provid|hav)ing|whose|(?<!program )(?:that|which)"
+OF_SCHOOL = r"\.?(?:[-\s]+degree)?[-\s]+(?:(?:grant|award|offer|conferr)ing|institution|university|school|college)\b"
 STUDIES = (
     r"(?:(?:currently|actively|presently)\s+)?(?:enrolled|pursuing|working towards?|completing)\b"
-    # not "enrolled at a school that offers a PhD", and not "a PhD-granting school"
-    rf"(?:(?!\b(?:with|for|alongside|and|or|by|at|that|which|offer\w*)\b)[^.,;])*?{DOCTOR}(?!-|\s+grant)"
+    rf"(?:(?!\b(?:with|for|alongside|and|or|by|{SCHOOL_HAS})\b)[^.,;])*?{DOCTOR}(?!{OF_SCHOOL})"
 )
 VERB = (
     r"\b(?:is|are|was|were|will|would|can|could|may|might|has|have|helps?|gives?|makes?|means?|counts?|adds?|brings?|puts?|sets?|gets?|earns?"
@@ -1148,6 +1197,7 @@ class Reader:
         self.web, self.cache, self.rules, self.tasks, self.boards = web, cache, rules, {}, {}
         self.silent, self.speaks = defaultdict(set), set()  # the pages without posting data of each host, and the hosts that give some
         self.trust, self.read, self.kept = KEEP, set(), set()  # the names that this run read, and those from an earlier run
+        self.shared = {}  # the answers of the pages that show several jobs
 
     def look_again(self):
         """Trust only what was read today. What failed in this run is not asked again."""
@@ -1277,14 +1327,22 @@ class Reader:
         )
         return await self.once(url, self.trust, alone)
 
+    async def look(self, url, board):
+        """Ask for a page. No site sees what follows the hash, so all the jobs that it names on one page share one answer."""
+        if not spot(url):
+            return await self.web.ask(url, part=board)
+        name = url.split("#")[0]
+        if name not in self.shared:
+            self.shared[name] = asyncio.ensure_future(self.web.ask(url, part=board))
+        return await self.shared[name]
+
     async def page(self, url, board=None):
         """The posting data of a page, the next address, or the Greenhouse board that the page shows.
 
         `board` names the board of a page in a hiring system. Such a page without data says that this job is closed, and
         nothing about the other boards there.
         """
-        host, short, seen = host_of(url), re.search(self.rules["short"], url), url.split("#")[0]  # no site sees what follows the hash
-        name = f"page {address(seen)}"
+        host, short, name = host_of(url), is_short(url, self.rules), f"page {address(url)}"
         known = any((self.cache.get(name, KEEP) or {}).values())
         if not known and not board and self.cache.get(f"no posting data {host}", WEEK):
             raise Unread(SILENT)
@@ -1292,33 +1350,33 @@ class Reader:
         async def read():
             if not known and not board and len(self.silent[host]) >= EMPTY_AFTER and host not in self.speaks:
                 raise Unread(SILENT)
-            location, content = await self.web.ask(url, part=board)
+            location, content = await self.look(url, board)
             if location:
                 return {"location": location}
             html = content.decode("utf-8", "replace")
             shown = re.search(r"greenhouse\.io/(?:embed/job_board(?:/js)?\?for=|v1/boards/)([\w-]+)", html)
-            return (page(html) or {}) | {"board": shown and shown[1]}
+            return (page(html, spot(url)) or {}) | {"board": shown and shown[1]}
 
         value = await self.once(name, KEEP if short else self.trust if known else TODAY, read)
         if value.get("text") or value.get("location") or value.get("board"):
             self.speaks.add(host)
         elif not board:
-            self.silent[host].add(name)
+            self.silent[host].add(address(url.split("#")[0]))
             if len(self.silent[host]) >= EMPTY_AFTER and host not in self.speaks:
                 self.cache.put(f"no posting data {host}", True)
         return value
 
     async def follow(self, r):
         """Read the posting behind the link of a row, on the company's own page. The row gets the last address that still shows the job."""
-        url, short, problem = r["url"], re.compile(self.rules["short"]), None
-        known = r["names"] - keys(url) if short.search(url) else r["names"]
+        url, short, problem = r["url"], is_short(r["url"], self.rules), None
+        known = r["names"] - keys(url) if short else r["names"]
 
         def take(url, sure=True):
             """Make this the address of the row, and when it is sure to show the job, also a name of it.
 
             A page that only counts visits gives each list another number, so its address does not stay as a name.
             """
-            stay = site(url) == site(r["url"]) and not short.search(r["url"])
+            stay = site(url) == site(r["url"]) and not is_short(r["url"], self.rules)
             r["names"] = (r["names"] if stay else known | {n for n in r["names"] if isinstance(n, tuple)}) | (keys(url) if sure else set())
             r["url"] = url
 
@@ -1347,21 +1405,45 @@ class Reader:
                 elif problem:
                     raise problem  # the page is silent, and its board did not answer
                 return found
-            if short.search(url):
+            after = onward(url, location)
+            if is_short(url, self.rules):
                 if host_of(location):
-                    take(location)
+                    take(after)
             elif host_of(location) and not gate(location):
-                steps = set(re.findall(r"[a-z0-9+#]+", urlsplit(location).path.lower()))
-                sure = any(numbers(address(location))[1:]) or steps & {"intern", "internship", *title_words(r["title"])}
+                sure = names_job(after, {"intern", "internship", *title_words(r["title"])})
                 if sure or site(location) != site(url):
-                    take(location, sure)
-            url = location
+                    take(after, sure)
+            url = after
         raise Unread("too many redirects")
 
-    async def unhide(self, r):
-        """Find the address behind the short link of a job that has its text already. Its other words stay as they are."""
-        with suppress(Exception):  # the row stays, also when nobody can read the link
-            await self.follow(r)
+    async def behind(self, r):
+        """The address behind the short link of a row, or None when nobody can read it or when it may show no job, such as a login."""
+        url = r["url"]
+        for _ in range(6):
+            if where(url) or not gate(url) and any(isinstance(name, tuple) for name in keys(url)):
+                return url  # its number in a hiring system is enough
+            try:
+                found = await self.page(url)
+            except Exception as error:
+                if str(error) != SILENT:
+                    return None
+                found = {}
+            if not found.get("location"):
+                return url if not gate(url) and (found.get("text") or names_job(url, title_words(r["title"]))) else None
+            url = onward(url, found["location"])
+        return None
+
+    async def unhide(self, rows):
+        """Give each row the address behind its short link. Its other words stay as they are.
+
+        Only a number in a hiring system shows that two links lead to one job. Another page that two links lead to can be about
+        all internships, so these rows keep their short links.
+        """
+        found = await asyncio.gather(*(self.behind(r) for r in rows))
+        count = Counter(name for url in found if url for name in keys(url))
+        for r, url in zip(rows, found):
+            if url and any(isinstance(name, tuple) or count[name] == 1 for name in keys(url)):
+                r["names"], r["url"] = r["names"] - keys(r["url"]) | keys(url), url
 
     async def fill(self, r):
         """Add what the company's own page says to a row. Write down why when that fails.
@@ -1431,7 +1513,7 @@ async def collect(root, config, reader, today):
             r = row(name, sources=[f"{name} board"], **{k: v for k, v in j.items() if k != "id"})
             if kind in BOARDS:
                 r["names"].add((kind, j["id"]))  # the address of a posting on the company's own site can hide its number
-            return r
+            return r | {"board": True}
 
         rows, bad = sift([j for j in found if "bad" in j or not j["title"] or re.search(intern, j["title"], re.I) and fits(j)], make)
         return len(found), rows, odd(bad)
@@ -1445,7 +1527,8 @@ async def collect(root, config, reader, today):
         def make(j):
             if problems := jobs.entry_problems(j):
                 raise ValueError("; ".join(problems))
-            return row(sources=[HAND], **{k: j.get(k) for k in (*jobs.FOUND_NEED, *jobs.FOUND_MAY)})
+            r = row(sources=[HAND], **{k: j.get(k) for k in (*jobs.FOUND_NEED, *jobs.FOUND_MAY)})
+            return r | {"short": is_short(r["url"], rules)}
 
         rows, bad = sift(found, make)
         return len(found), rows, odd(bad)
@@ -1492,8 +1575,8 @@ async def collect(root, config, reader, today):
     if all(isinstance(answer, Exception) for answer in answers[1:]):  # the file of the jobs found by hand is no source that answers
         sys.exit("No source answered, so the sheet stays as it was.\n" + "\n".join(f"FAILED {f}" for f in failed))
     rows = join_names(rows)
-    await asyncio.gather(*(reader.unhide(r) for r in rows if r["text"] and re.search(rules["short"], r["url"])))
-    rows = join_names(rows)  # now a job with a short link can have the address of another row
+    # `join` puts these rows together with the others at the end, when it is known which ones are over
+    await reader.unhide([r for r in rows if r["text"] and is_short(r["url"], rules)])
     waiting = sorted((r for r in rows if not r["text"]), key=lambda r: r["posted"] or "", reverse=True)
     print(f"{len(rows)} entries fit. Reading the pages of {len(waiting)}. This takes up to 15 minutes.", flush=True)
     await asyncio.gather(*(reader.fill(r) for r in waiting))
@@ -1669,7 +1752,7 @@ def run(root=jobs.ROOT, today=None, send=send, pause=PAUSE):
         hosts = Counter(host_of(r["url"]) for r in part).most_common()
         if part:
             print(f"Not read {why}: {len(part)}. {named([f'{host} {n}' for host, n in hosts])}")
-    if short := [r for r in rows if re.search(rules["short"], r["url"])]:
+    if short := [r for r in rows if is_short(r["url"], rules)]:
         print(f"{len(short)} jobs still have the short link of a list, so a job can be there twice. Run the command again to read them.")
     if old:
         hosts = Counter(host_of(r["url"]) for r in old).most_common()
