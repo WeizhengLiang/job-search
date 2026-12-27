@@ -69,7 +69,9 @@ class Rules(unittest.TestCase):
             for text, want in (("[]", ""), (json.dumps([good]), ""), ("[", "not JSON"), ("{}", "must be a list"), ("[1]", "job 1: must be an object"),
                                (json.dumps([good, good | {"title": ""}]), "job 2: title is missing"), (json.dumps([good | {"salary": "x"}]), "salary is not a known field"),
                                (json.dumps([good | {"pay": 20}]), "pay must be text"), (json.dumps([good | {"closes": "Jan 31"}]), "closes must be a date"),
-                               (json.dumps([good | {"url": "example.com"}]), "url must start with https://")):
+                               (json.dumps([good | {"url": "example.com"}]), "url must start with https://"), (json.dumps([good | {"url": "https://"}]), "url must start with https://"),
+                               (json.dumps([good | {"company": "  "}]), "job 1: company is missing"), (json.dumps([good | {"title": "\t"}]), "job 1: title is missing"),
+                               (json.dumps([good | {"pay": None}]), ""), (json.dumps([good | {"text": "Half \ud83d"}]), "text holds half of a character")):
                 path.write_text(text)
                 found = jobs.found_problems(root)
                 self.assertEqual(len(found), bool(want), text)

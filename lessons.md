@@ -28,6 +28,7 @@ Facts that cost time to learn. Add a line with a date when a search teaches some
 - Workday answers "too many requests" after a few quick calls. Do not repeat career-ops scans quickly. It counts the visits to all companies together, so `sheet` reads all of Workday one page at a time. (2026-12-27)
 - A board that returns nothing is treated as a failure, because an empty answer usually means that the board moved.
 - Links such as go.vansh.nyc hide the real page. Save the final address.
+- One Workday job can be on two sites of a company, such as Tencent R107344 on Tencent_Careers and Lightspeed. `sheet` tries both addresses before it calls such a job closed. (2026-12-27)
 - The pages of TikTok, ByteDance, Amazon, IBM, Siemens and most Oracle and UltiPro sites hold no `JobPosting` data. `sheet` shows "text not read" for them, so a person opens them. (2026-12-27)
 - A Greenhouse deadline of January 7 at 00:00 ends on January 6. The text of the Duolingo posting says so too. (2026-12-27)
 - "Applications are accepted at least until" a date is not a closing date. NVIDIA writes this. (2026-12-27)

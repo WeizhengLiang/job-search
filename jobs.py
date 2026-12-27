@@ -5,11 +5,13 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from html import unescape
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parent
 STATUSES = ["found", "preparing", "applied", "interview", "offer", "rejected", "closed", "skip"]
 REQUIRED = {"company", "role", "place", "url", "status", "checked", "fit"}
 OPTIONAL = {"pay", "closes", "dates", "resume", "open_points", "posting", "order"}
+FOUND_NEED, FOUND_MAY = ("company", "title", "place", "url"), ("posted", "closes", "pay", "text")
 SECRETS = {
     "phone number": r"\(\d{3}\) ?\d{3}-\d{4}",
     "email address": r"[\w.+-]+@(?:outlook|gmail|usc)\.\w+",
@@ -210,26 +212,52 @@ def found_problems(root=ROOT):
         return [f"data/found.json: not JSON: {error}"]
     if not isinstance(rows, list):
         return ["data/found.json: must be a list"]
-    found, need, may = [], ("company", "title", "place", "url"), ("posted", "closes", "pay", "text")
+    found = []
     for n, row in enumerate(rows, 1):
-        name = f"data/found.json, job {n}"
-        if not isinstance(row, dict):
-            found.append(f"{name}: must be an object")
+        unknown = sorted(row.keys() - {*FOUND_NEED, *FOUND_MAY}) if isinstance(row, dict) else []
+        found += [f"data/found.json, job {n}: {p}" for p in entry_problems(row) + [f"{k} is not a known field" for k in unknown]]
+    return found
+
+
+def entry_problems(row):
+    """Say what makes a job of data/found.json unusable. `check` and `sheet` both ask this, so that they agree. An optional field can be null."""
+    if not isinstance(row, dict):
+        return ["must be an object"]
+    found = []
+    for k in (*FOUND_NEED, *FOUND_MAY):
+        value = row.get(k)
+        if value is None and k in FOUND_MAY:
             continue
-        found += [f"{name}: {k} is missing" for k in need if not row.get(k)]
-        found += [f"{name}: {k} is not a known field" for k in sorted(row.keys() - {*need, *may})]
-        found += [f"{name}: {k} must be text" for k in (*need, *may) if k in row and not isinstance(row[k], str)]
-        found += [f"{name}: {k} must be a date such as 2027-01-31" for k in ("posted", "closes") if isinstance(row.get(k), str) and not is_day(row[k])]
-        if isinstance(row.get("url"), str) and not re.match(r"https?://", row["url"]):
-            found.append(f"{name}: url must start with https://")
+        if value is None or k in FOUND_NEED and isinstance(value, str) and not value.strip():
+            found.append(f"{k} is missing")
+        elif not isinstance(value, str):
+            found.append(f"{k} must be text")
+        elif re.search(r"[\ud800-\udfff]", value):
+            found.append(f"{k} holds half of a character")
+        elif k in ("posted", "closes") and not is_day(value):
+            found.append(f"{k} must be a date such as 2027-01-31")
+        elif k == "url" and not host_of(value.strip()):
+            found.append("url must start with https:// and name a site")
     return found
 
 
 def is_day(text):
+    """True for a day such as 2027-01-31. A workbook can hold no day before 1900."""
     try:
-        return date.fromisoformat(text).isoformat() == text
+        return date.fromisoformat(text).isoformat() == text >= "1900"
     except ValueError:
         return False
+
+
+def host_of(url):
+    """The host that a request for this address reaches, in small letters. None when it is no address of the web."""
+    try:
+        parts = urlsplit(url)
+        parts.port  # a port that is no number raises an error
+        host = unquote(parts.hostname or "").encode("idna").decode().rstrip(".").lower()
+    except ValueError:
+        return None
+    return host if parts.scheme in ("http", "https") and "@" not in parts.netloc and re.fullmatch(r"[a-z0-9._-]+", host) else None
 
 
 def private_data(files):

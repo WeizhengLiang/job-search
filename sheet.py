@@ -13,10 +13,11 @@ from html import unescape
 from http.client import IncompleteRead
 from itertools import combinations, takewhile
 from urllib.error import HTTPError
-from urllib.parse import parse_qsl, quote, unquote, urlencode, urljoin, urlsplit
+from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import jobs
+from jobs import host_of
 
 COLUMNS = {
     "Posted": 12,
@@ -39,8 +40,8 @@ PAUSE = 0.5  # seconds between two pages of one host
 MINUTES = 14  # after this time a run asks for no more pages and waits for no answer, so that it ends within 15 minutes
 AT_ONCE = 32  # requests at one time, each to another host
 SILENCE, LONGEST = 25, 120  # seconds that a host may say nothing, and that one page may take
-STOP_AFTER = 2  # refusals before a run leaves a host alone, or lost connections of a host that never answered
-LOST_STOP = 5  # lost connections in a row before a run leaves a host alone that answered before
+STOP_AFTER = 2  # refusals before a run leaves a host alone, or lost pages of a host that never answered
+LOST_STOP = 5  # pages lost in a row, by the network or a server error, before a run leaves a board or a host alone that answered
 SITE_STOP = 5  # refusals in a row before a run leaves a service alone that serves many hosts, such as Workday
 EMPTY_AFTER = 3  # pages without posting data before a run leaves a host alone
 KEEP, WEEK, TODAY, NEVER = 3650, 7, 0, -1  # how many days an answer in data/cache/ stays good
@@ -56,8 +57,20 @@ class Broken(Unread):
     """A lost connection or a server error, which can pass in a moment."""
 
 
+class Empty(Unread):
+    """A board without any posting, which usually means that it moved. It closes no job."""
+
+
 class Gone(Unread):
     """The company's own page no longer shows the job."""
+
+
+class Part(Unread):
+    """A board that gave only some of its jobs. `found` holds them."""
+
+    def __init__(self, why, found):
+        super().__init__(why)
+        self.found = found
 
 
 # Words and dates
@@ -89,9 +102,25 @@ def day(value):
         return None
 
 
+def string(value):
+    """The value when it is text, else no text. Half of a character becomes "?", because no file can hold it."""
+    return value.encode("utf-8", "replace").decode() if isinstance(value, str) else ""
+
+
+def several(value):
+    return value if isinstance(value, list) else []
+
+
+def at(value, *names):
+    """The value behind some names, or None when the answer has another form there."""
+    for name in names:
+        value = value.get(name) if isinstance(value, dict) else None
+    return value
+
+
 def words(html):
     """Turn HTML into lines of text, so that each point of a list stays its own sentence."""
-    text = re.sub(r"(?is)<(script|style)\b.*?</\1>", "", html or "")
+    text = re.sub(r"(?is)<(script|style)\b.*?</\1>", "", string(html))
     text = re.sub(r"(?i)</?(?:p|div|li|ul|ol|br|h\d|tr|td|section)\b[^>]*>", "\n", text)
     text = re.sub(r"[ \t\r\f\v\xa0\u200b]+", " ", unescape(re.sub(r"<[^>]+>", "", text)))
     return "\n".join(line.strip() for line in text.split("\n") if line.strip())
@@ -125,8 +154,10 @@ def pay(text):
 
 def salary(low, high, currency, unit):
     """The pay from separate fields."""
-    numbers = [f"{n:g}" if isinstance(n, float) else str(n) for n in dict.fromkeys((low, high)) if n]
-    return " ".join(x for x in (currency, "-".join(numbers), f"per {unit.lower()}" if unit else "") if x) if numbers else None
+    amounts = [n for n in (low, high) if n and isinstance(n, (int, float, str))]
+    numbers = [f"{n:g}" if isinstance(n, float) else str(n) for n in dict.fromkeys(amounts)]
+    parts = string(currency), "-".join(numbers), f"per {unit.lower()}" if string(unit) else ""
+    return " ".join(p for p in parts if p) if numbers else None
 
 
 LAST_DAY = r"(?:deadline|\bappl(?:y|ications?)\b[^.\n]{0,40}?\b(?:by|until|through|before|due|no later than|clos\w+)|\bclos(?:es|ing)\s(?:on|date))"
@@ -159,7 +190,8 @@ def deadline(text):
 def over(r, today):
     """Set the closing date of a row from its field and its text. True when each date that it gives is over."""
     today, (named, sure) = today.isoformat(), deadline(r["text"])
-    if named and (not sure and named < today or r["posted"] and named < (date.fromisoformat(r["posted"]) - timedelta(30)).isoformat()):
+    early = r["posted"] and named and (date.fromisoformat(r["posted"]) - date.fromisoformat(named)).days > 30
+    if named and (not sure and named < today or early):
         named = None  # an expected date that the job outlived, or a date left over from an earlier year
     dates = [d for d in (r["closes"], named) if d]
     to_come = [d for d in dates if d >= today]
@@ -170,85 +202,110 @@ def over(r, today):
 # Readers. Each one turns the answer of one hiring system into jobs.
 
 
+def when(value):
+    """The day of a field. None for another form, and for a year such as 0001 or 9999, which stands for no date."""
+    try:
+        found = day(value)
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+    return found if found and "2000" <= found < "2100" else None
+
+
 def job(key, title, place, url, text=None, posted=None, closes=None, pay=None):
+    """A posting. It leaves out a field that has another form than it should, so that one odd field spoils no posting."""
     return {
-        "id": str(key),
-        "title": (title or "").strip(),
-        "place": (place or "").strip(),
-        "url": url,
-        "text": readable(text),
-        "posted": day(posted),
-        "closes": day(closes),
-        "pay": pay or None,
+        "id": string(str(key)),
+        "title": string(title).strip(),
+        "place": string(place).strip(),
+        "url": string(url),
+        "text": readable(string(text)),
+        "posted": when(posted),
+        "closes": when(closes),
+        "pay": string(pay).strip() or None,
     }
+
+
+def each(records, make):
+    """Make a job of each record of a board. A record without a usable form gives only its number and the reason."""
+    if not isinstance(records, list):
+        raise Unread("the answer holds no list of jobs")
+    found = []
+    for n, record in enumerate(records, 1):
+        number = at(record, "id")
+        try:
+            if not isinstance(number, (int, str)):
+                raise ValueError("it has no number")
+            found.append(make(record))
+        except Exception as error:  # nobody knows what a source can send
+            found.append({"id": string(str(number)) if isinstance(number, (int, str)) else f"?{n}", "bad": f"record {n}: {error}"})
+    return found
 
 
 def last_day(moment):
     """The last whole day before a deadline. Midnight at the start of January 7 ends January 6."""
-    end = day(moment)
-    return (date.fromisoformat(end) - timedelta(1)).isoformat() if end and "T00:00:00" in moment else end
+    end = when(moment)
+    return (date.fromisoformat(end) - timedelta(1)).isoformat() if end and "T00:00:00" in string(moment) else end
 
 
 def greenhouse(answer):
-    return [
-        job(
+    return each(
+        at(answer, "jobs"),
+        lambda j: job(
             j["id"],
-            j["title"],
-            (j.get("location") or {}).get("name"),
-            j["absolute_url"],
-            words(unescape(j.get("content") or "")),
+            j.get("title"),
+            at(j, "location", "name"),
+            j.get("absolute_url"),
+            words(unescape(string(j.get("content")))),
             j.get("first_published"),
             last_day(j.get("application_deadline")),
-        )
-        for j in answer["jobs"]
-    ]
+        ),
+    )
 
 
 def ashby(answer):
-    found = []
-    for j in answer["jobs"]:
-        place = "; ".join(p for p in [j.get("location"), *(s.get("location") for s in j.get("secondaryLocations") or [])] if p)
-        found.append(
-            job(
-                j["id"],
-                j["title"],
-                place,
-                j["jobUrl"],
-                readable(words(j.get("descriptionHtml"))) or j.get("descriptionPlain"),
-                j.get("publishedAt"),
-                pay=(j.get("compensation") or {}).get("compensationTierSummary"),
-            )
+    def make(j):
+        places = [string(p) for p in (j.get("location"), *(at(s, "location") for s in several(j.get("secondaryLocations"))))]
+        return job(
+            j["id"],
+            j.get("title"),
+            "; ".join(p for p in places if p),
+            j.get("jobUrl"),
+            readable(words(j.get("descriptionHtml"))) or j.get("descriptionPlain"),
+            j.get("publishedAt"),
+            pay=at(j, "compensation", "compensationTierSummary"),
         )
-    return found
+
+    return each(at(answer, "jobs"), make)
 
 
 def lever(answer):
-    found = []
-    for j in answer:
-        where, range_ = j.get("categories") or {}, j.get("salaryRange") or {}
-        lists = [line for part in j.get("lists") or [] for line in (part.get("text"), words(part.get("content")))]
-        text = "\n".join(t.strip() for t in [j.get("descriptionPlain"), *lists, j.get("additionalPlain")] if t and t.strip())
-        unit = (range_.get("interval") or "").replace("per-", "").replace("-wage", "").replace("-salary", "")
-        found.append(
-            job(
-                j["id"],
-                j["text"],
-                "; ".join(where.get("allLocations") or [where.get("location") or ""]),
-                j["hostedUrl"],
-                text,
-                j.get("createdAt"),
-                pay=salary(range_.get("min"), range_.get("max"), range_.get("currency"), unit),
-            )
+    def make(j):
+        lists = [line for part in several(j.get("lists")) for line in (string(at(part, "text")), words(at(part, "content")))]
+        text = "\n".join(t.strip() for t in (string(j.get("descriptionPlain")), *lists, string(j.get("additionalPlain"))) if t.strip())
+        low, high, currency, unit = (at(j, "salaryRange", name) for name in ("min", "max", "currency", "interval"))
+        places = several(at(j, "categories", "allLocations")) or [at(j, "categories", "location")]
+        return job(
+            j["id"],
+            j.get("text"),
+            "; ".join(string(p) for p in places if string(p)),
+            j.get("hostedUrl"),
+            text,
+            j.get("createdAt"),
+            pay=salary(low, high, currency, string(unit).replace("per-", "").replace("-wage", "").replace("-salary", "")),
         )
-    return found
+
+    return each(answer, make)
 
 
 def workday(answer):
-    j = answer["jobPostingInfo"]
+    j = at(answer, "jobPostingInfo")
+    if not isinstance(j, dict):
+        raise Unread("the answer holds no posting")
+    places = [string(p) for p in (j.get("location"), *several(j.get("additionalLocations")))]
     return job(
         j.get("jobReqId"),
-        j["title"],
-        "; ".join(p for p in [j.get("location"), *(j.get("additionalLocations") or [])] if p),
+        j.get("title"),
+        "; ".join(p for p in places if p),
         j.get("externalUrl"),
         words(j.get("jobDescription")),
         j.get("startDate"),
@@ -257,13 +314,16 @@ def workday(answer):
 
 
 def smartrecruiters(answer):
-    parts = (answer.get("jobAd") or {}).get("sections") or {}
+    if not isinstance(answer, dict):
+        raise Unread("the answer holds no posting")
+    parts = at(answer, "jobAd", "sections")
+    texts = [words(at(part, "text")) for part in parts.values()] if isinstance(parts, dict) else []
     return job(
-        answer["id"],
-        answer["name"],
-        (answer.get("location") or {}).get("fullLocation"),
+        answer.get("id"),
+        answer.get("name"),
+        at(answer, "location", "fullLocation"),
         answer.get("postingUrl"),
-        "\n".join(words(p.get("text")) for p in parts.values() if p.get("text")),
+        "\n".join(t for t in texts if t),
         answer.get("releasedDate"),
     )
 
@@ -308,7 +368,7 @@ def page(html):
             elif isinstance(j, dict) and "JobPosting" in str(j.get("@type")):
                 base = j["baseSalary"] if isinstance(j.get("baseSalary"), dict) else {}
                 money = base["value"] if isinstance(base.get("value"), dict) else {"value": base.get("value")}
-                text = j.get("description") if isinstance(j.get("description"), str) else ""
+                text = string(j.get("description"))
                 return job(
                     "",
                     words(j.get("title")),
@@ -320,7 +380,7 @@ def page(html):
                     salary(money.get("minValue") or money.get("value"), money.get("maxValue"), base.get("currency"), money.get("unitText")),
                 )
             elif isinstance(j, dict):
-                waiting += j.get("@graph") or []
+                waiting += several(j.get("@graph"))
     return None
 
 
@@ -330,12 +390,12 @@ def row(company, title, place, url, sources, text=None, posted=None, closes=None
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"the {name} is {value!r}")
     name = f"{company.strip()}, {title.strip()}"
-    if not isinstance(url, str) or not host_of(url):
+    if not isinstance(url, str) or not host_of(url.strip()):
         raise ValueError(f"{name}: the url is {url!r}")
     if not isinstance(place, str) or not all(isinstance(value, str | None) for value in (text, pay, sponsorship)):
         raise ValueError(f"{name}: the place, text, pay or sponsorship is no text")
     if any(value is not None and not (isinstance(value, str) and jobs.is_day(value)) for value in (posted, closes)):
-        raise ValueError(f"{name}: {posted!r} or {closes!r} is no date")
+        raise ValueError(f"{name}: {posted!r} or {closes!r} is no usable date")
     if degrees and not (isinstance(degrees, list) and all(isinstance(d, str) for d in degrees)):
         raise ValueError(f"{name}: the degrees are {degrees!r}")
     "".join([name, place, url, text or "", pay or "", *(degrees or [])]).encode()  # half of a character cannot be written
@@ -343,13 +403,14 @@ def row(company, title, place, url, sources, text=None, posted=None, closes=None
         "company": company.strip(),
         "title": title.strip(),
         "place": place.strip(),
-        "url": url,
-        "names": keys(url),
+        "url": url.strip(),
+        "urls": [url.strip()],  # every address that shows this job
+        "names": keys(url.strip()),
         "sources": sources,
         "text": readable(text),
         "posted": posted,
         "closes": closes,
-        "pay": pay,
+        "pay": string(pay).strip() or None,
         "sponsorship": sponsorship,
         "degrees": degrees,
     }
@@ -404,16 +465,6 @@ LINKS = [
     ("lever", r"jobs\.lever\.co/([^/?#]+)/([0-9a-f-]{36})"),
     ("smartrecruiters", r"jobs\.smartrecruiters\.com/([^/?#]+)/(\d+)"),
 ]
-
-
-def host_of(url):
-    """The host that a request for this address reaches, in small letters. None when it is no address of the web."""
-    try:
-        parts = urlsplit(url)
-        host = unquote(parts.hostname or "").encode("idna").decode().rstrip(".").lower()
-    except ValueError:
-        return None
-    return host if parts.scheme in ("http", "https") and "@" not in parts.netloc and re.fullmatch(r"[a-z0-9._-]+", host) else None
 
 
 def small_host(url):
@@ -494,7 +545,23 @@ STATES = dict(
     )
 )
 STATE = re.compile(rf"\b(?:{'|'.join(STATES)}|{'|'.join(STATES.values())})\b")
+# A state that no country shares its name or its code with. CA is also Canada, IN is also India.
+ONLY_STATE = "|".join([code for code in STATES if code not in COUNTRIES] + [name for name in STATES.values() if name != "Georgia"])
 CITIES = {"nyc": "new york", "new york city": "new york", "sf": "san francisco", "la": "los angeles"}
+
+
+def names_us(place, rules):
+    """True when one of several places in a line is surely in the United States, such as "Seattle, WA / Vancouver, BC, Canada"."""
+    if re.search(rules["us_city"], place, re.I):
+        return True
+    # A country after the state makes it another place, such as "Perth, WA, Australia"
+    if re.search(rf"[a-z.]\s*,\s*(?:{ONLY_STATE})\b(?!\s*,?\s*(?i:{rules['abroad']}))", place):
+        return True
+    for part in re.split(r"\s*[/&+\n]\s*|\s+(?:or|and)\s+", place):
+        if not re.search(rules["abroad"], part, re.I):
+            if re.search(rf"\b(?:{ONLY_STATE})\b", part) or STATE.search(part) and not re.search(rules["abroad_city"], part, re.I):
+                return True
+    return False
 
 
 def in_us(place, rules, other=""):
@@ -508,8 +575,13 @@ def in_us(place, rules, other=""):
         if re.search(r"\b(?:USA?|United States)\b|\bU\.S\.", part):
             return False
         if re.search(rules["abroad"], part, re.I):
-            return True
-        return bool(re.search(rules["abroad_city"], part, re.I)) and not STATE.search(part) and not any(cities(part) & k for k in known)
+            return not names_us(part, rules)
+        return (
+            bool(re.search(rules["abroad_city"], part, re.I))
+            and not STATE.search(part)
+            and not names_us(part, rules)
+            and not any(cities(part) & k for k in known)
+        )
 
     return not all(abroad(part) for part in re.split(r"[;•|]", place))
 
@@ -526,6 +598,26 @@ def address(url, path=None, noise=NOISE):
     rest = urlencode(sorted((k, v) for k, v in parse_qsl(parts.query) if not re.match(noise, k, re.I)))
     host, spot = (parts.hostname or "").removeprefix("www."), parts.fragment if "/" in parts.fragment else ""
     return f"{host}{parts.path if path is None else path}?{rest}#{spot}"
+
+
+def site(url):
+    return (host_of(url) or "").removeprefix("www.")
+
+
+def gate(url):
+    """True for a page in front of a posting or in its place, such as a login, a check or the list of all jobs. It names no job."""
+    parts = urlsplit(url)
+    asked = [v for k, v in parse_qsl(parts.query) if not re.match(NOISE, k, re.I)]
+    login = r"(?i)[/.](log-?in|sign-?in|sso|oauth2?|captcha|challenge)([/.?#;]|$)"
+    if re.search(login, url) or any(re.match(r"https?:|/", v) for v in asked):  # it leads back to another page
+        return True
+    general = (
+        r"[a-z]{2}([-_][a-z]{2})?|home|index(\.\w+)?|about(-us)?|company|careers?|jobs?|join(-us)?|search|openings?|positions?|opportunities|vacancies"
+        r"|(job-|career-)?search(-(jobs|results))?|(all|open|current)-(jobs|positions|openings)|students?|internships?|errors?|40[0-9]|410|50[0-9]"
+        r"|(job-|page-)?(not-found|closed|expired|unavailable)"
+    )
+    steps = [step for step in parts.path.split("/") if step]
+    return all(re.fullmatch(general, step, re.I) for step in steps) and not re.search(r"\d", "".join(asked) + parts.fragment)
 
 
 def keys(url):
@@ -603,9 +695,18 @@ def apart(a, b):
     return False
 
 
+def different(urls):
+    """The addresses without those that only count visits in another way. The first one stays first."""
+    found = {}
+    for url in urls:
+        found.setdefault(address(url), url)
+    return list(found.values())
+
+
 def combine(old, new):
     """Put what a second row knows into the first one."""
     old["names"] |= new["names"]
+    old["urls"] = different(old["urls"] + new["urls"])
     old["posted"] = min((d for d in (old["posted"], new["posted"]) if d), default=None)
     old["sources"] = list(dict.fromkeys(old["sources"] + new["sources"]))
     old["sponsorship"] = new["sponsorship"] if old["sponsorship"] in (None, "Other") else old["sponsorship"]
@@ -676,16 +777,27 @@ def track(rows, openings):
 
 # The match
 
+# Names that mean only a technology, and names that are also normal words, so that they count only with a capital letter
 TECH = (
-    r"(?<!\w)(?:python|java(?:script)?|typescript|c\+\+|c#|c|rust|kotlin|ruby|scala|php|perl|sql|react|node(?:\.js)?|objective-?c|unreal|godot"
-    r"|blender|maya|golang|\.net|haskell|elixir|dart|flutter|html|css|swiftui|uikit|unity|swift|go)(?!\w)"
+    r"(?<!\w)(?:(?i:python|java(?:script)?|typescript|c\+\+|c#|kotlin|scala|php|perl|sql|node\.js|objective-?c|godot|golang|\.net|haskell|elixir|html|css"
+    r"|swiftui|uikit|kubernetes|docker|aws|gcp|azure|graphql|postgres(?:ql)?|mysql|mongodb|redis|kafka|grpc|terraform|linux|xcode|figma|photoshop|houdini"
+    r"|opengl|vulkan|directx|hlsl|glsl|webgl|matlab|lua|angular|vue|django|flask|pytorch|tensorflow|cryengine|arkit|arcore|openxr|ios|android)"
+    r"|(?=[A-Z])(?i:react|rust|ruby|unreal|blender|maya|c(?!-| suite)|dart|flutter|node|unity|swift|go))(?!\w)"
 )
-OWN = (
-    r"\s?(?:[23]d\b|lang(?:uage)?\b|programming|engine\b|editor|developer|development|sdk|ui\b|script|shader|(?:micro)?services\b|backend"
-    r"|experience|training|concurrency|testing|projects?\b)"
+OWN = (  # words that follow the name of a technology. "Swift code reviews" and "Go experience our culture" are no technology
+    r"(?i)\s?(?:[23]d\b|lang(?:uage)?\b|programm(?:ing|ers?)\b|engines?\b|editor|developer|development(?! of\b)|sdk|ui\b|shader|(?:micro)?services?\b"
+    r"|backend|training|concurrency|testing|projects?\b|-based\b|\s\d{1,4}\b(?!%)|\s(?:is|are)\s(?:an?\s)?(?:big\s|huge\s|strong\s)?(?:plus|bonus|required|preferred)\b"
+    r"|(?:code(?:base)?(?! reviews?\b)|script(?:s|ing)?|experience|apps?|applications?|games?|skills?|knowledge|proficiency|expertise|librar(?:y|ies)"
+    r"|packages?|modules?|plugins?)\b(?!\s+(?:the|our|your|its?|an?|this|that|how|with (?:us|your))\b))"
 )
 NEAR = r"\s*(?:[,/&|]\s*(?:and/or\s|and\s|or\s)?|(?:and/or|and|or)\s)\s*"  # what stands between two names of a list
-TOPIC = TECH + r"|e\.g\.|such as|\b(?:tools?|languages?|engines?|software|frameworks?)\b"
+TOPIC = TECH + r"|(?i:\b(?:tools?|languages?|engines?|software|frameworks?)\b)"
+WRITES = r"(?i)\b(?:writ(?:e|es|ing|ten)|cod(?:e|es|ing)|program(?:s|ming)?)\s+(?:in\s+)?(?:clean\s|good\s|modern\s|idiomatic\s)?$"
+KNOWS = (
+    r"(?i)(?:\b(?:in|with|using|like|such as|knows?|learn|uses?|via)|\be\.g\.,?"
+    r"|\b(?:knowledge|understanding|use|usage|grasp|command|mastery|fundamentals|basics|familiarity|experience|years|versions?) of)\s+$"
+)
+VALUES = r"(?i)\b(?:values|principles|believe|spirit|sense|trust|respect|integrity|belonging)\b"  # the words around unity as a value
 
 
 def uses(pattern, text):
@@ -696,18 +808,21 @@ def uses(pattern, text):
         before, after = text[max(0, found.start() - 40) : found.start()], text[found.end() : found.end() + 40]
         if re.search(r"\w$", before):
             continue  # the end of a longer word, such as community
-        if re.search(TECH + NEAR + "$", before, re.I) or re.match(NEAR + TECH, after, re.I):
+        if re.search(TECH + NEAR + "$", before) or re.match(rf"{NEAR}{TECH}|\s*\({TECH}", after):
             return True
         if found[0].strip()[0].islower():
             continue
-        if re.match(OWN, after, re.I):
+        if re.match(OWN, after) or re.search(WRITES, before):
             return True
+        if re.search(VALUES, before + " " + after):
+            continue
         end = re.match(r"\s*(?:[,/;:()|.]|$|(?:and|or|is|for|to (?!market))\b)", after)
-        if end and re.search(r"\b(?:in|with|using|of|like|as|knows?|learn|uses?|via)\s+$", before, re.I):
+        if end and re.search(KNOWS, before):
             return True
-        if end and re.search(r"[,/(|:)]\s*(?:and\s+|or\s+)?$", before) and re.search(TOPIC, before + " " + after, re.I):
+        if end and re.search(r"[,/(|:)]\s*(?:and\s+|or\s+)?$", before) and re.search(TOPIC, before + " " + after):
             return True
-        if re.search(r"(?:^|\n)[\s•*-]*$", before) and re.match(r"[ \t]*(?:$|\n|[,/(])", after):
+        alone = re.match(r"[ \t]*(?:$|\n|\((?:preferred|required|optional|bonus|a plus|nice to have)\b)", after)
+        if alone and re.search(r"(?:^|\n)[\s•*-]*$", before):
             return True  # a point of a list that holds only this name
     return False
 
@@ -752,6 +867,9 @@ LEGAL = (
 )
 LEGAL_WORDS = r"\bvisa\b|\bITAR\b|\bH-?1-?B\b|\b(?:CPT|OPT|EAD)\b|\b[FJ]-1\b|\bTS/SCI\b"
 YEARS = r"(?:freshman|sophomore|junior|senior)"
+NTH = r"(?:first|second|third|fourth|fifth|final|last|penultimate|[1-5](?:st|nd|rd|th))"
+NTHS = rf"{NTH}(?:\s*(?:,|/|\bor\b|\band\b|\bto\b)\s*(?:or\s+)?{NTH})*[- ]year\b"
+APPLICANT = r"\b(?:you|applicants?|candidates?|students?|interns?|undergrad\w*)"
 CLASS = (
     r"\b(?:under)?grad(?:s|uat(?:e[ds]?|es|ing|ion))?\b|\bclass of 20\d\d|\brising (?:\w+ )?(?:freshm|sophomore|junior|senior)"
     r"|\bfreshm[ae]n\b|\bsophomores?\b|\bjuniors\b|\bseniors\b"
@@ -760,8 +878,16 @@ CLASS = (
     rf"|\b(?:college|university) {YEARS}\b"
     rf"|\b(?:you are|you[’']re|must be|be|either|currently|current|incoming|entering|as) (?:currently |either )?(?:an? )?{YEARS}(?:(?:,| or|,? or an?|/) ?{YEARS})*"
     r"(?=\s*(?:$|[.,;)!]|(?:at an?|in an? (?:\w+ ){0,3}(?:college|university|school|program|degree)|pursuing|majoring|studying|enrolled|students?|undergrad\w*)\b))"
-    r"|\b(?:first|second|third|fourth|fifth|final|last|penultimate|[1-5](?:st|nd|rd|th))[- ]year\b"
-    r"(?=[^.\n]{0,30}\b(?:students?|undergrad\w*|college|university|studies|degree|bachelor\w*|master\w*)\b)"
+    rf"|\b{NTH}[- ]year\b(?=[^.\n]{{0,30}}\b(?:students?|undergrad\w*|college|university|studies|degree|bachelor\w*|master\w*)\b)"
+    # Without such a word, the year must belong to the person who applies. "In your first year you ship a game" does not count
+    r"|\bpenultimate[- ]years?\b"
+    rf"|(?:(?:\b(?:be|are|currently|now)|[’']re|{APPLICANT}|\b(?:those|anyone))\s+(?:currently\s+|now\s+|going\s+)?in(?:to)?"
+    r"|\b(?:entering|starting|beginning|completing|completed?|finishing|finished))"
+    rf"\s+(?:at least\s+)?(?:your|their|his or her)\s+{NTHS}(?! (?:with us|here|at work|on the (?:job|team))\b)"
+    rf"|(?:{APPLICANT}|\b(?:must|should))\s+(?:(?:must|should|will|need|have|to|be|are|currently)\s+)*(?:in|entering)\s+(?:at least\s+)?(?:(?:the|an?)\s+)?{NTHS}"
+    rf"|^\W*(?:currently\s+)?in\s+your\s+{NTHS}\W*$"
+    rf"|\b{NTH}[- ]year\s+(?:(?:or|and)\s+(?:above|higher|later|beyond|up)|preferred|required|only|standing|applicants?|candidates?|interns?)\b"
+    rf"|\b(?:be|are|as)\s+an?\s+(?:rising\s+|current\s+|incoming\s+)?{NTH}[- ]year(?=\s*(?:$|[.,;)!]))"
 )
 DEGREE = (
     r"(?<!high )(?<!some )(?<!large )(?<!great )(?<!certain )(?<!\d )(?<!\d-)\bdegrees?\b"
@@ -789,17 +915,27 @@ STRICT = r"(?i)sponsor|\bu\.?s\.? person|\bmust (?:be|have|hold) (?:\w+ ){0,3}(?
 DOCTOR = rf"(?:{PHD})"
 STUDENTS = r"\s+(?:degree\s+)?(?:students?|candidates?|interns?|researchers?)\b"
 KIND = r"(?:(?:an?|the|your|current|full[- ]time|active|enrolled|accredited|\w+[- ]year)\s+)*"
+WHO = r"(?i)^(?:[^:.]{1,40}:\s*)?(?:(?:the |all |our )?(?:you|candidates?|applicants?|students?|interns?)\s+)?"
+STUDIES = (
+    r"(?:(?:currently|actively|presently)\s+)?(?:enrolled|pursuing|working towards?|completing)\b"
+    rf"(?:(?!\b(?:with|for|alongside|and|or|by)\b)[^.,;])*?{DOCTOR}"
+)
+VERB = (
+    r"\b(?:is|are|was|were|will|would|can|could|may|might|has|have|helps?|gives?|makes?|means?|counts?|adds?|brings?|puts?|sets?|gets?|earns?"
+    r"|improves?|increases?|strengthens?|qualif(?:y|ies))\b"
+)
 ONLY_PHD = (
-    # the whole demand: "Currently pursuing a PhD", "You must be enrolled in a PhD program", "You are a PhD student"
-    rf"(?i)^(?:[^:.]{{1,40}}:\s*)?(?:(?:the |all |our )?(?:you|candidates?|applicants?|students?|interns?)\s+)?(?:(?:must|should|need to|have to)\s+be\s+|are\s+)?"
-    rf"(?:(?:currently|actively|presently)\s+)?(?:(?:enrolled|pursuing|working towards?|completing)\b(?:(?!\b(?:with|for|alongside|and|or|by)\b)[^.,;])*?{DOCTOR}"
-    rf"|(?<=be |re ){KIND}{DOCTOR}{STUDENTS})",
+    # a sentence that says what a person must be: "You must be enrolled in a PhD program", "You are a PhD student"
+    rf"{WHO}(?:(?:must|should|need to|have to)\s+(?:currently\s+|also\s+)?be|are)\s+(?:{STUDIES}|{KIND}{DOCTOR}{STUDENTS})",
+    # a point of a list: "Currently pursuing a PhD in graphics". With a verb after it, it says something about a PhD and demands none
+    rf"{WHO}{STUDIES}(?:\s+(?:degree|programs?|studies))*\s*(?=$|[.,;:()]|(?:in|at|from|with|within|on|focus\w*|related)\b)(?!.*{VERB})",
     rf"(?i)\b(?:only|exclusively|solely)\s+(?:(?:open|available|for|to|accepts?|accepting|considers?|considering|hires?|hiring)\s+)*{KIND}{DOCTOR}{STUDENTS}",
     rf"(?i)\b(?:limited|restricted)\s+to\s+{KIND}{DOCTOR}{STUDENTS}|{DOCTOR}{STUDENTS}\s+only\b",
 )
 # Words that make a PhD one way of several, or no demand at all
 OPEN_PHD = (
-    r"(?i)\bnot\b|n[’']t\b|\bno\b|\bwithout\b|prefer|\bplus\b|bonus|ideal|nice to|desir|optional|welcome|encourag|\balso\b|\bmay\b|\bcan\b|\bif\b"
+    r"(?i)\bnot\b|n[’']t\b|\bno\b|\bwithout\b|prefer|\bplus\b|bonus|ideal|\bnice[- ]to\b|desir|optional|welcome|encourag|\balso\b|\bmay\b|\bcan\b|\bif\b"
+    r"|advantag|\bassets?\b|benefi|helpful|favou?r|\bedge\b|good to have|stand out|\bapart\b|\bextra\b"
     rf"|whether|equivalent|{DOCTOR}(?:\s+(?:degree|program|student|candidate)s?)?\s*,?\s*(?:or|/)|\?$"
 )
 OTHER_DEGREE = (
@@ -807,7 +943,7 @@ OTHER_DEGREE = (
     r"|(?:advanced|any|all) degree|(?:college|university) (?:student|senior|junior)|post-?doc"
 )
 HEADING = (
-    r"(?i)^[^.!?]{0,60}(?:qualif|requir|prefer|bonus|nice to have|plus|ideal|desired|skills|you (?:are|have|bring|will|might|may)"
+    r"(?i)^[^.!?]{0,60}(?:qualif|requir|prefer|bonus|nice[- ]to[- ]have|good to have|plus|ideal|desired|advantag|asset|extra|stand out|apart|skills|you (?:are|have|bring|will|might|may)"
     r"|about|responsib)[^.!?]{0,30}$"
 )
 
@@ -887,24 +1023,27 @@ class Web:
     def __init__(self, never, send=send, pause=PAUSE, seconds=MINUTES * 60):
         self.never, self.send, self.pause, self.end = never, send, pause, time.monotonic() + seconds
         self.turn, self.refused, self.streak = defaultdict(asyncio.Lock), Counter(), Counter()
-        self.lost, self.answered = Counter(), set()
+        self.lost, self.answered = defaultdict(set), set()
         self.pool, self.free = ThreadPoolExecutor(AT_ONCE), asyncio.Semaphore(AT_ONCE)
 
-    async def ask(self, url, body=None, source=False):
-        """Ask for one page. A host of sources stops only for refusals, so that a broken board does not stop the others."""
+    async def ask(self, url, body=None, part=None):
+        """Ask for one page. `part` names the pages that a fault can stop together: one board, or else the whole host.
+
+        Only a refusal counts for the host and its service. A lost connection or a server error says nothing about another board.
+        """
         host = host_of(url)
         if not host:
             raise Unread("no web address")
-        parts = urlsplit(url)
+        parts, part = urlsplit(url), part or host
         if re.search(self.never, parts._replace(scheme="https", netloc=host, path=parts.path or "/").geturl(), re.I):
             raise Unread("a person must open this page")
-        site = "myworkdayjobs.com" if host.endswith(".myworkdayjobs.com") else host
-        async with self.turn[site]:
+        service = "myworkdayjobs.com" if host.endswith(".myworkdayjobs.com") else host
+        async with self.turn[service]:
             async with self.free:  # now a thread is free, so the request starts at once and not after the end
                 left = self.end - time.monotonic()
-                if self.refused[host] >= STOP_AFTER or self.streak[site] >= SITE_STOP:
+                if self.refused[host] >= STOP_AFTER or self.streak[service] >= SITE_STOP:
                     raise Unread("the site refused before")
-                if self.lost[host] >= (LOST_STOP if host in self.answered else STOP_AFTER):
+                if len(self.lost[part]) >= (LOST_STOP if host in self.answered else STOP_AFTER):
                     raise Unread("the site did not answer before")
                 if left <= 0:
                     raise Unread(LATE)
@@ -914,14 +1053,16 @@ class Web:
                     status, location, content = await loop.run_in_executor(self.pool, self.send, url, body, left)
                 except Exception as error:
                     problem = Broken(f"{type(error).__name__}: {error}") if time.monotonic() < self.end else Unread(LATE)
-            failure = status not in (200, 404, 410) and not 300 <= status < 400
-            self.refused[host] += status in (401, 403, 429)
-            self.streak[site] = self.streak[site] + 1 if failure else 0
-            if not failure:
+            if status:
                 self.answered.add(host)
-                self.lost[host] = 0
-            elif not source:
-                self.lost[host] += 1
+            if status in (401, 403, 429):
+                self.refused[host] += 1
+                self.streak[service] += 1
+            elif status in (200, 404, 410) or 300 <= status < 400:
+                self.streak[service] = 0
+                self.lost[part].clear()
+            else:
+                self.lost[part].add(url)
             await asyncio.sleep(self.pause * (20 if status == 429 else 1))
         if problem:
             raise problem
@@ -931,14 +1072,17 @@ class Web:
             raise (Broken if status >= 500 else Unread)(f"HTTP {status}")
         return urljoin(url, location) if location else None, content
 
-    async def json(self, url, body=None):
-        """Ask for data, and ask a second time after a server error or a lost connection."""
+    async def json(self, url, body=None, part=None):
+        """Ask for data, and ask a second time after a server error or a lost connection. Without a `part`, the address stands alone."""
         try:
-            content = (await self.ask(url, body, source=True))[1]
+            content = (await self.ask(url, body, part or url))[1]
         except Broken:
             await asyncio.sleep(self.pause * 10)
-            content = (await self.ask(url, body, source=True))[1]
-        return json.loads(content or b"null")
+            content = (await self.ask(url, body, part or url))[1]
+        try:
+            return json.loads(content or b"null")
+        except ValueError:
+            raise Unread("the answer is no JSON") from None
 
 
 class Cache:
@@ -971,29 +1115,37 @@ class Reader:
     """Finds the text of a posting, and reads each page or board only once.
 
     A text stays in the cache for years, but it does not say that the job is still open. So a run on a later day first
-    takes the kept texts and reads what is new. Then `trust` goes from KEEP to TODAY, and it looks at the kept pages again.
+    takes the kept answers and reads what is new. Then `trust` goes from KEEP to TODAY, and it looks at the kept pages and
+    boards again. When one of them does not answer, the job keeps its earlier text.
     """
 
     def __init__(self, web, cache, rules):
-        self.web, self.cache, self.rules, self.tasks, self.empty = web, cache, rules, {}, Counter()
+        self.web, self.cache, self.rules, self.tasks, self.boards = web, cache, rules, {}, {}
+        self.silent, self.speaks = defaultdict(set), set()  # the pages without posting data of each host, and the hosts that give some
         self.trust, self.read, self.kept = KEEP, set(), set()  # the names that this run read, and those from an earlier run
 
     def look_again(self):
-        self.trust, self.tasks, self.kept = TODAY, {}, set()
+        """Trust only what was read today. What failed in this run is not asked again."""
+        self.trust, self.kept = TODAY, set()
+        self.tasks = {name: task for name, task in self.tasks.items() if task.exception()}
 
     async def once(self, name, days, read):
         """Give the kept answer. Else read it one time, also when many jobs wait for it. A closed job stays closed for the day."""
 
         async def work():
-            if why := self.cache.get(f"closed {name}", TODAY):
-                raise Gone(why)
             value = self.cache.get(name, days)
             if value is None:
+                for state, error in (("closed", Gone), ("empty", Empty)):
+                    if why := self.cache.get(f"{state} {name}", TODAY):
+                        raise error(why)
                 try:
                     value = await read()
                 except Gone as error:
                     self.cache.put(f"closed {name}", str(error))
                     self.cache.put(name, None)  # tomorrow the old text must not make the job look open
+                    raise
+                except Empty as error:
+                    self.cache.put(f"empty {name}", str(error))  # the last good answer stays
                     raise
                 self.cache.put(name, value)
                 self.read.add(name)
@@ -1011,19 +1163,33 @@ class Reader:
 
         async def read():
             try:
-                return parse(await self.web.json(address.format(name)))
+                found = parse(await self.web.json(address.format(name)))
             except Gone:
-                return []
+                found = []
+            if not found:
+                raise Empty("the board does not exist or returned no postings")
+            return found
 
-        found = {j["id"]: j for j in await self.once(f"{system} board {name}", days, read)}
-        if not found:
-            raise Unread("the board does not exist or returned no postings")
-        return found
+        return {j["id"]: j for j in await self.once(f"{system} board {name}", days, read)}
+
+    def kept_board(self, system, name):
+        """Every job of a board, by number, as the last run that could read it saw them."""
+        key = f"{system} board {name}"
+        if key not in self.boards:
+            self.boards[key] = {j["id"]: j for j in self.cache.get(key, KEEP) or []}
+        return self.boards[key]
 
     async def workday_search(self, url, search):
         """The jobs that a Workday board finds for some words. Where the board can, ask only for interns."""
-        _, host, site = re.match(r"(https://)([^/]+)/([^/]+)$", url).groups()
-        api = f"https://{host}/wday/cxs/{host.split('.')[0]}/{site}/jobs"
+        _, host, name = re.match(r"(https://)([^/]+)/([^/]+)$", url).groups()
+        api = f"https://{host}/wday/cxs/{host.split('.')[0]}/{name}/jobs"
+
+        def postings(records):
+            named = [j for j in records if not isinstance(j, dict) or j.get("title") and j.get("externalPath")]
+            return each(
+                [j | {"id": j["externalPath"]} if isinstance(j, dict) else j for j in named],
+                lambda j: job(j["id"], j["title"], j.get("locationsText"), url + j["id"]),
+            )
 
         async def read():
             body = {"searchText": search, "limit": 20, "offset": 0, "appliedFacets": {}}
@@ -1036,20 +1202,19 @@ class Reader:
                 if re.search(r"\bintern", v.get("descriptor") or "", re.I)
             ]
             if kinds:
-                answer = await self.web.json(api, body | {"appliedFacets": {"workerSubType": kinds}})
                 body["appliedFacets"] = {"workerSubType": kinds}
-            found, total = answer["jobPostings"], answer["total"]
+                answer = await self.web.json(api, body)
+            found, total, why = answer["jobPostings"], answer["total"], "the next page was empty"
             while len(found) < total:
                 body["offset"] += 20
-                more = (await self.web.json(api, body))["jobPostings"]
-                if not more:
-                    break
+                try:
+                    more = (await self.web.json(api, body))["jobPostings"]
+                except Unread as error:
+                    more, why = [], str(error)
+                if not more:  # not in the cache, so that the next run reads all of it
+                    raise Part(f"it gave only {len(found)} of {total} jobs, because {why}", postings(found))
                 found += more
-            return [
-                job(j["externalPath"], j["title"], j.get("locationsText"), url + j["externalPath"])
-                for j in found
-                if j.get("title") and j.get("externalPath")
-            ]
+            return postings(found)
 
         return await self.once(f"{api} {search}", TODAY, read)
 
@@ -1064,19 +1229,22 @@ class Reader:
                     found = await self.board(system, board, NEVER)  # the job can be newer than the board that an earlier run read
             except Unread as error:
                 problem = error
-            if number in found:
+            if number in found and "bad" not in found[number]:
                 return found[number]
+            if number in found or any("bad" in j for n, j in found.items() if n.startswith("?")):
+                problem = Unread("the board shows a record without a usable form")
             if system in OWN_PAGE:
-                own = await self.page(OWN_PAGE[system].format(board, number))
+                own = await self.page(OWN_PAGE[system].format(board, number), f"{system} {board}")
                 if own.get("text"):
                     return own
             raise problem or Gone("the company's board no longer shows it")
 
         async def alone():
-            return parse(await self.web.json(url))
+            return parse(await self.web.json(url, part=board))
 
         if system in BOARDS:
-            return await self.once(f"{system} posting {board} {number}", TODAY, on_board)
+            kept = self.kept_board(system, board).get(number, {}) if self.trust == KEEP else {}
+            return kept if kept.get("text") else await self.once(f"{system} posting {board} {number}", self.trust, on_board)
         url, parse = (
             (f"{board}/job/{number}", workday)
             if system == "workday"
@@ -1084,76 +1252,123 @@ class Reader:
         )
         return await self.once(url, self.trust, alone)
 
-    async def page(self, url):
-        """The posting data of a page, the next address, or the Greenhouse board that the page shows."""
+    async def page(self, url, board=None):
+        """The posting data of a page, the next address, or the Greenhouse board that the page shows.
+
+        `board` names the board of a page in a hiring system. Such a page without data says that this job is closed, and
+        nothing about the other boards there.
+        """
         host, short, name = host_of(url), re.search(self.rules["short"], url), f"page {address(url)}"
-        if self.cache.get(f"no posting data {host}", WEEK):
+        known = any((self.cache.get(name, KEEP) or {}).values())
+        if not known and not board and self.cache.get(f"no posting data {host}", WEEK):
             raise Unread(SILENT)
 
         async def read():
-            if self.empty[host] >= EMPTY_AFTER:
+            if not known and not board and len(self.silent[host]) >= EMPTY_AFTER and host not in self.speaks:
                 raise Unread(SILENT)
-            location, content = await self.web.ask(url)
+            location, content = await self.web.ask(url, part=board)
             if location:
                 return {"location": location}
             html = content.decode("utf-8", "replace")
-            board = re.search(r"greenhouse\.io/(?:embed/job_board(?:/js)?\?for=|v1/boards/)([\w-]+)", html)
-            return (page(html) or {}) | {"board": board and board[1]}
+            shown = re.search(r"greenhouse\.io/(?:embed/job_board(?:/js)?\?for=|v1/boards/)([\w-]+)", html)
+            return (page(html) or {}) | {"board": shown and shown[1]}
 
-        kept = self.cache.get(name, KEEP) or {}
-        value = await self.once(name, KEEP if short else self.trust if any(kept.values()) else TODAY, read)
+        value = await self.once(name, KEEP if short else self.trust if known else TODAY, read)
         if value.get("text") or value.get("location") or value.get("board"):
-            self.empty[host] = -1000
-        else:
-            self.empty[host] += 1
-            if self.empty[host] >= EMPTY_AFTER:
+            self.speaks.add(host)
+        elif not board:
+            self.silent[host].add(name)
+            if len(self.silent[host]) >= EMPTY_AFTER and host not in self.speaks:
                 self.cache.put(f"no posting data {host}", True)
         return value
 
     async def follow(self, r):
-        """Read the posting behind the link of a row, on the company's own page."""
-        url = r["url"]
+        """Read the posting behind the link of a row, on the company's own page. The row gets the last address that still shows the job."""
+        url, short, problem = r["url"], re.compile(self.rules["short"]), None
+        known = r["names"] - keys(url) if short.search(url) else r["names"]
+
+        def take(url, sure=True):
+            """Make this the address of the row, and when it is sure to show the job, also a name of it.
+
+            A page that only counts visits gives each list another number, so its address does not stay as a name.
+            """
+            stay = site(url) == site(r["url"]) and not short.search(r["url"])
+            r["names"] = (r["names"] if stay else known | {n for n in r["names"] if isinstance(n, tuple)}) | (keys(url) if sure else set())
+            r["url"] = url
+
         for _ in range(6):
             if system := where(url):
-                r["names"] |= {name for name in keys(url) if isinstance(name, tuple)}
+                take(url)
                 return await self.posting(*system)
             number = re.search(r"[?&]gh_jid=(\d+)", url)
             if number:  # a company page over a Greenhouse board, which often has the name of the site
+                guess = host_of(url).split(".")[-2]
                 try:
-                    return await self.posting("greenhouse", host_of(url).split(".")[-2], number[1])
-                except Unread:
+                    return await self.posting("greenhouse", guess, number[1])
+                except Gone:
                     pass
+                except Unread as error:
+                    if isinstance(error, Broken) or number[1] in self.kept_board("greenhouse", guess):
+                        problem = error
             found = await self.page(url)
             if found.get("board") and number:
                 return await self.posting("greenhouse", found["board"], number[1])
-            if not found.get("location"):
+            location = found.get("location")
+            if not location:
+                if found.get("text"):
+                    if not gate(url) or site(url) != site(r["url"]):
+                        take(url)
+                elif problem:
+                    raise problem  # the page is silent, and its board did not answer
                 return found
-            if re.search(self.rules["short"], url) and host_of(found["location"]):
-                r["url"], r["names"] = found["location"], keys(found["location"])
-            url = found["location"]
+            if short.search(url):
+                if host_of(location):
+                    take(location)
+            elif host_of(location) and not gate(location):
+                steps = set(re.findall(r"[a-z0-9+#]+", urlsplit(location).path.lower()))
+                sure = any(numbers(address(location))[1:]) or steps & {"intern", "internship", *title_words(r["title"])}
+                if sure or site(location) != site(url):
+                    take(location, sure)
+            url = location
         raise Unread("too many redirects")
 
     async def fill(self, r):
-        """Add what the company's own page says to a row. Write down why when that fails."""
-        try:
-            found = await self.follow(r)
-        except Gone as error:
-            r["closed"] = str(error)
-        except Exception as error:  # one odd page must not stop the others
-            r["old" if r["text"] else "why"] = str(error) if isinstance(error, Unread) else f"{type(error).__name__}: {error}"
+        """Add what the company's own page says to a row. Write down why when that fails.
+
+        A job can have several addresses. When one gives no text, try the next, because one site can close a job that another still shows.
+        """
+        states = ["text", "unsure", "open", "closed", "silent"] if r["text"] else ["text", "open", "unsure", "closed", "silent"]
+        waiting, tried = different([r["url"], *r["urls"]]), []
+        while waiting and not (tried and tried[-1][0] == "text"):
+            r["url"] = waiting.pop(0)
+            try:
+                answer = await self.follow(r)
+                state = "text" if answer.get("text") else "open" if answer.get("title") else "silent"
+            except Exception as error:  # one odd page must not stop the others
+                answer = error
+                state = "closed" if isinstance(error, Gone) else "silent" if str(error) == SILENT else "unsure"
+            tried.append((state, r["url"], answer))
+        state, r["url"], answer = min(tried, key=lambda t: states.index(t[0]))
+        r["urls"] = different([r["url"], *(url for _, url, _ in tried), *waiting])
+        if isinstance(answer, dict):
+            settle(r, answer, self.rules)
+        elif state == "closed":
+            r["closed"] = str(answer)
         else:
-            settle(r, found, self.rules)
+            r["old" if r["text"] else "why"] = str(answer) if isinstance(answer, Unread) else f"{type(answer).__name__}: {answer}"
 
 
 def settle(r, found, rules):
     """Take over what the company's own page says. Its title and its place count more than those of a list."""
     said = r.setdefault("said", {k: r[k] for k in ("title", "place", "posted", "closes", "pay")})
-    title, place = found.get("title") or "", found.get("place") or ""
-    r["text"] = found.get("text")
+    fields = ("title", "place", "url", "text", "posted", "closes", "pay")
+    found = job("", **{k: found.get(k) for k in fields})  # an older version can have put an odd field in the cache
+    title, place = found["title"], found["place"]
+    r["text"] = found["text"]
     if not r["text"]:
         r["why"] = SILENT
-    r["posted"] = min((d for d in (said["posted"], found.get("posted")) if d), default=None)
-    r["closes"], r["pay"] = said["closes"] or found.get("closes"), said["pay"] or found.get("pay")
+    r["posted"] = min((d for d in (said["posted"], found["posted"]) if d), default=None)
+    r["closes"], r["pay"] = said["closes"] or found["closes"], said["pay"] or found["pay"]
     if HAND in r["sources"]:
         r["place"] = said["place"] or place  # a person chose this job, so the words of the person stay
         return
@@ -1174,27 +1389,51 @@ async def collect(root, config, reader, today):
     def fits(r):
         return wanted(r["title"], rules) and in_us(r["place"], rules)
 
-    # Each source gives the number of jobs that it read, the rows that fit, and the records without a usable form.
-    def from_board(name, found):
-        kept = [j for j in found if re.search(intern, j["title"], re.I) and fits(j)]
-        return len(found), *sift(kept, lambda j: row(name, sources=[f"{name} board"], **{k: v for k, v in j.items() if k != "id"}))
+    # Each source gives the number of jobs that it read, the rows that fit, and what went wrong with a part of it.
+    def odd(bad):
+        return [f"{len(bad)} record{'s' * (len(bad) > 1)} without a usable form. The first: {bad[0]}"] if bad else []
+
+    def from_board(name, found, kind=None):
+        def make(j):
+            if "bad" in j:
+                raise ValueError(j["bad"])
+            r = row(name, sources=[f"{name} board"], **{k: v for k, v in j.items() if k != "id"})
+            if kind in BOARDS:
+                r["names"].add((kind, j["id"]))  # the address of a posting on the company's own site can hide its number
+            return r
+
+        rows, bad = sift([j for j in found if "bad" in j or not j["title"] or re.search(intern, j["title"], re.I) and fits(j)], make)
+        return len(found), rows, odd(bad)
 
     async def by_hand():
         path = root / "data/found.json"
         found = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
         if not isinstance(found, list):
             raise Unread("data/found.json must be a list")
-        return len(found), *sift(found, lambda j: row(sources=[HAND], **j))
+
+        def make(j):
+            if problems := jobs.entry_problems(j):
+                raise ValueError("; ".join(problems))
+            return row(sources=[HAND], **{k: j.get(k) for k in (*jobs.FOUND_NEED, *jobs.FOUND_MAY)})
+
+        rows, bad = sift(found, make)
+        return len(found), rows, odd(bad)
 
     async def read(name, kind, board):
         if kind in BOARDS:
-            return from_board(name, list((await reader.board(kind, board)).values()))
+            return from_board(name, list((await reader.board(kind, board)).values()), kind)
         if kind == "workday":
-            return from_board(name, await reader.workday_search(board["url"], board["search"]))
+            try:
+                return from_board(name, await reader.workday_search(board["url"], board["search"]))
+            except Part as part:
+                if not part.found:
+                    raise
+                count, found, problems = from_board(name, part.found)
+                return count, found, [str(part), *problems]
         if kind == "github_list":
             answer = await reader.web.json(f"https://raw.githubusercontent.com/{board}/.github/scripts/listings.json")
             count, found, bad = github_list(answer, rules["year"], name)
-            return count, [r for r in found if fits(r)], bad
+            return count, [r for r in found if fits(r)], odd(bad)
         loop = asyncio.get_running_loop()
         found = await reader.once(
             f"{kind} {name}",
@@ -1205,8 +1444,8 @@ async def collect(root, config, reader, today):
                 lambda url, body=None: asyncio.run_coroutine_threadsafe(reader.web.json(url, body), loop).result(),
             ),
         )
-        count, kept, bad = from_board(name, [job(j["id"], j["title"], j["place"], j["url"]) for j in found])
-        return count, [r for r in kept if re.search(board.get("place", "."), r["place"])], bad
+        count, kept, problems = from_board(name, [job(j["id"], j["title"], j["place"], j["url"]) for j in found])
+        return count, [r for r in kept if re.search(board.get("place", "."), r["place"])], problems
 
     named = [(name, kind, board) for kind in (*BOARDS, "workday") for name, board in rules.get(kind, {}).items()]
     other = [(s["name"], s["kind"], s["board"] if s["kind"] in (*BOARDS, "github_list") else s) for s in config["source"]]
@@ -1217,9 +1456,8 @@ async def collect(root, config, reader, today):
         if isinstance(answer, Exception):
             failed.append(f"{name}: {answer}" if isinstance(answer, Unread) else f"{name}: {type(answer).__name__}: {answer}")
             continue
-        count, rows, bad = count + answer[0], rows + answer[1], answer[2]
-        if bad:
-            partly.append(f"{name}: {len(bad)} record{'s' * (len(bad) > 1)} without a usable form. The first: {bad[0]}")
+        count, rows = count + answer[0], rows + answer[1]
+        partly += [f"{name}: {problem}" for problem in answer[2]]
     if all(isinstance(answer, Exception) for answer in answers[1:]):  # the file of the jobs found by hand is no source that answers
         sys.exit("No source answered, so the sheet stays as it was.\n" + "\n".join(f"FAILED {f}" for f in failed))
     rows = join_names(rows)
@@ -1227,7 +1465,7 @@ async def collect(root, config, reader, today):
     print(f"{len(rows)} entries fit. Reading the pages of {len(waiting)}. This takes up to 15 minutes.", flush=True)
     await asyncio.gather(*(reader.fill(r) for r in waiting))
     reader.look_again()
-    await asyncio.gather(*(reader.fill(r) for r in waiting if r["text"] and not r.get("closed")))
+    await asyncio.gather(*(reader.fill(r) for r in waiting if "said" in r and not r.get("closed")))  # each one that gave an answer
     for r in rows:
         r["over"], r["pay"] = over(r, today), r["pay"] or pay(r["text"])
     parts = {"closed": [], "unfit": [], "open": []}

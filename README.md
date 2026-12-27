@@ -50,15 +50,15 @@ Then run this each morning and open `output/jobs.xlsx`:
 
 - **New** holds the jobs of the last 14 days, **All** holds every open job, and **How to read** explains the columns. The newest job is on top.
 - It reads every source and board in `sources.toml` and every job in `data/found.json`, and keeps the summer internships in the United States with a title that fits. The rules are under `[sheet]`.
-- It reads each posting on the company's own page, then joins double jobs. When a page gives no text, Match says `text not read`.
+- It reads each posting on the company's own page, then joins double jobs. When a page gives no text, Match says `text not read`. When a job has two addresses, it counts as closed only when none of them shows it.
 - It leaves out a job that its company no longer shows, whose last day to apply is over, or that the company's own page gives for another season or country. The summary counts them.
-- It prints how many jobs it read, kept, scored and could not read. A line `FAILED` names a source that did not answer twice, and `PARTLY FAILED` a source with records that have no usable form. The other jobs still count, and the command then ends with code 1.
-- A run takes up to 15 minutes. What it read stays in `data/cache/`, so a second run on the same day reads only the two lists and what is new. On a later day it reads new jobs first, then looks again at the known ones, to see if they are still open. When a page does not answer, the text of the earlier day stays.
+- It prints how many jobs it read, kept, scored and could not read. A line `FAILED` names a source that did not answer twice, and `PARTLY FAILED` a source that gave only some of its jobs, or records that have no usable form. The other jobs still count, and the command then ends with code 1. The next run asks a source again that did not answer or gave only some of its jobs.
+- A run takes up to 15 minutes. What it read stays in `data/cache/`, so a second run on the same day reads only the two lists and what is new. On a later day it reads new jobs first, then looks again at the known ones, to see if they are still open. When a page or a board does not answer, the text of the earlier day stays.
 - When time runs out, run it again. Until a short link of a list is read, its job can be in the sheet twice. Delete `data/cache/` to read everything again.
 - `Status` comes from `openings/`. When the address differs, the company, the title and the city must fit exactly one job. Else it stays `new`.
 - Git ignores `skills.toml`, `data/cache/` and `output/`.
 
-To add a job by hand, put it in the list in `data/found.json`. `company`, `title`, `place` and `url` are needed, the rest is optional:
+To add a job by hand, put it in the list in `data/found.json`. `company`, `title`, `place` and `url` are needed, the rest is optional. `check` and `sheet` refuse the same mistakes:
 
 ```json
 [{"company": "Example Studio", "title": "Tools Intern", "place": "Austin, TX", "url": "https://example.com/jobs/1",

@@ -215,6 +215,51 @@ class Readers(unittest.TestCase):
             with self.assertRaises(sheet.Unread):
                 sheet.github_list(answer, 2027)
 
+    def test_an_odd_field_of_a_posting_is_left_out(self):
+        for odd in ({"a": 1}, ["x"], 5, True, 1e30):
+            answer = {"id": UUID, "title": "Tools Intern", "location": "Austin", "jobUrl": "https://x", "descriptionPlain": "Text"}
+            for field, value in (
+                ("compensation", {"compensationTierSummary": odd}),
+                ("compensation", odd),
+                ("secondaryLocations", odd),
+                ("descriptionHtml", odd),
+                ("publishedAt", {"a": odd}),
+            ):
+                job = sheet.ashby({"jobs": [answer | {field: value}]})[0]
+                self.assertEqual(
+                    (job["title"], job["text"], job["pay"], job["posted"]), ("Tools Intern", "Text", None, None), (field, value)
+                )
+            job = sheet.lever(
+                [{"id": UUID, "text": "Tools Intern", "categories": odd, "salaryRange": {"min": odd, "interval": odd}, "lists": odd}]
+            )[0]
+            self.assertEqual((job["title"], job["place"]), ("Tools Intern", ""))
+            self.assertIsInstance(job["pay"], str | None)
+            answer = {"id": 1, "title": odd, "location": odd, "content": {}, "application_deadline": {"a": odd}}
+            job = sheet.greenhouse({"jobs": [answer]})[0]
+            self.assertEqual((job["title"], job["place"], job["text"], job["closes"]), ("", "", None, None))
+            job = sheet.workday(
+                {"jobPostingInfo": {"title": "Tools Intern", "location": {}, "additionalLocations": [odd, "Austin"], "endDate": [odd]}}
+            )
+            self.assertEqual((job["title"], job["place"], job["closes"]), ("Tools Intern", "Austin", None))
+            job = sheet.smartrecruiters(
+                {"id": "9", "name": "Tools Intern", "location": odd, "jobAd": {"sections": odd}, "releasedDate": [odd]}
+            )
+            self.assertEqual((job["title"], job["place"], job["posted"]), ("Tools Intern", "", None))
+        for never in ("0001-01-01T00:00:00", "9999-12-31T00:00:00"):
+            job = sheet.greenhouse({"jobs": [{"id": 1, "title": "x", "first_published": never, "application_deadline": never}]})[0]
+            self.assertEqual((job["posted"], job["closes"]), (None, None), "a year that stands for no date")
+        job = sheet.greenhouse({"jobs": [{"id": 1, "title": "Tools \ud83d Intern", "content": "Half \ud83d"}]})[0]
+        self.assertEqual((job["title"], job["text"]), ("Tools ? Intern", "Half ?"), "half of a character cannot be written")
+
+    def test_a_board_record_without_a_usable_form_stands_alone(self):
+        for parse, wrap in ((sheet.greenhouse, lambda j: {"jobs": j}), (sheet.ashby, lambda j: {"jobs": j}), (sheet.lever, lambda j: j)):
+            found = parse(wrap([None, "x", {"title": "No number"}, {"id": 7, "title": "Tools Intern", "text": "Tools Intern"}]))
+            self.assertEqual([bool(j.get("bad")) for j in found], [True, True, True, False])
+            self.assertEqual((found[3]["id"], found[3]["title"], len({j["id"] for j in found})), ("7", "Tools Intern", 4))
+            for answer in (None, "x", {"jobs": None}, {"error": "x"}):
+                with self.assertRaises(sheet.Unread):
+                    parse(answer)
+
     def test_dates(self):
         for value, want in (
             (None, None),
@@ -304,6 +349,57 @@ class Polite(unittest.TestCase):
         asked, _ = self.ask([f"https://c{n}.wd1.myworkdayjobs.com/x" for n in range(9)], 403)
         self.assertEqual(len(asked), sheet.SITE_STOP)
         self.assertTrue(all(a[2] <= b[1] for a, b in zip(asked, asked[1:])))
+
+    def web(self, answers, work):
+        """Run some work with a made-up internet. Return its result and what was asked."""
+        site = Site(answers)
+
+        async def start():
+            return await work(sheet.Web(RULES["never"], site, 0))
+
+        return asyncio.run(start()), site.asked
+
+    def test_server_errors_on_some_boards_do_not_stop_the_next_one(self):
+        for fault in (500, 503, 400, OSError("cable")):
+            boards = [f"{GREEN}{n}/jobs" for n in range(9)]
+            answers = dict.fromkeys(boards[:-1], fault) | {boards[-1]: {"jobs": []}}
+            got, asked = self.web(answers, lambda web: asyncio.gather(*(web.json(b) for b in boards), return_exceptions=True))
+            self.assertEqual(got[-1], {"jobs": []}, fault)
+            self.assertLessEqual(set(boards), set(asked), fault)
+        answers = dict.fromkeys(boards, 403)
+        got, asked = self.web(answers, lambda web: asyncio.gather(*(web.json(b) for b in boards), return_exceptions=True))
+        self.assertEqual(len(asked), sheet.STOP_AFTER, "a refusal still stops the host")
+
+    def test_server_errors_between_refusals_do_not_start_the_count_again(self):
+        hosts = [f"https://c{n}.wd1.myworkdayjobs.com/x" for n in range(12)]
+        answers = {h: 500 if n % 2 else 403 for n, h in enumerate(hosts)}
+        _, asked = self.web(answers, lambda web: asyncio.gather(*(web.ask(h) for h in hosts), return_exceptions=True))
+        self.assertEqual(sum(answers[a] == 403 for a in asked), sheet.SITE_STOP)
+
+    def test_a_dead_workday_site_does_not_stop_another_company(self):
+        def page(company, n):
+            return f"https://{company}.wd1.myworkdayjobs.com/wday/cxs/{company}/Site/job/{n}"
+
+        good = {"jobPostingInfo": {"title": "Tools Intern", "jobDescription": "Text"}}
+        for fault, most in ((OSError("cable"), sheet.STOP_AFTER), (500, sheet.LOST_STOP)):
+            answers = {page("dead", n): fault for n in range(9)} | {page("live", 1): good}
+
+            async def work(web):
+                with tempfile.TemporaryDirectory() as folder:
+                    reader = sheet.Reader(web, sheet.Cache(Path(folder), TODAY), RULES)
+                    jobs = [*((c, n) for c, n in [("dead", n) for n in range(9)]), ("live", 1)]
+                    boards = [(f"https://{c}.wd1.myworkdayjobs.com/wday/cxs/{c}/Site", str(n)) for c, n in jobs]
+                    return await asyncio.gather(*(reader.posting("workday", b, n) for b, n in boards), return_exceptions=True)
+
+            got, asked = self.web(answers, work)
+            self.assertEqual(got[-1]["text"], "Text", fault)
+            self.assertEqual(len({a for a in asked if "dead" in a}), most, "a site that is down does not take all the time")
+
+    def test_an_answer_that_is_no_data(self):
+        got, _ = self.web(
+            {"https://a.example/": "<html>"}, lambda web: asyncio.gather(web.json("https://a.example/"), return_exceptions=True)
+        )
+        self.assertIsInstance(got[0], sheet.Unread)
 
     def test_closed_sites_are_never_asked(self):
         for url in (
@@ -454,6 +550,21 @@ class Fits(unittest.TestCase):
             "2 Locations",
             "Irvine - Blizzard - Blizzard Way",
             "",
+            "Seattle, WA / Vancouver, BC, Canada",
+            "Vancouver, BC, Canada / Seattle, WA",
+            "Toronto/New York",
+            "Toronto, ON or Austin, TX",
+            "London, UK and Cambridge, MA",
+            "Montreal, QC & Boston, MA",
+            "Los Angeles / London",
+            "San Francisco or London",
+            "Seattle, Toronto",
+            "London, UK\nAustin, TX",
+            "Raleigh, NC, Toronto, ON, Canada",
+            "Toronto, ON, Canada, Raleigh, NC",
+            "Irvine, CA / Shanghai, China",
+            "San Jose, CA, Toronto, Canada",
+            "Washington, D.C. / London, UK",
         ):
             self.assertTrue(sheet.in_us(place, RULES), place)
         for place in (
@@ -470,6 +581,16 @@ class Fits(unittest.TestCase):
             "Concord, ON",
             "上海市",
             "Montréal",
+            "Toronto / Vancouver",
+            "London, UK / Paris, France",
+            "Perth, WA, Australia",
+            "Perth, WA, Australia / London, UK",
+            "Newfoundland and Labrador, Canada",
+            "Guelph or Kitchener, Canada",
+            "San Jose, Costa Rica",
+            "Toronto, Ontario, CA / Bangalore, Karnataka, IN",
+            "Berlin, DE / Toronto, Canada",
+            "London and Dublin",
         ):
             self.assertFalse(sheet.in_us(place, RULES), place)
         for place, other, want in (
@@ -536,6 +657,21 @@ class Match(unittest.TestCase):
             ("Swift", "Hands-on Swift and SwiftUI"),
             ("Go", "Python, JavaScript (React Native), and Go."),
             ("Unity", "tools (e.g., Unity, Excel, or PowerPoint)"),
+            ("Go", "We write Go code."),
+            ("Go", "You write Go every day"),
+            ("Go", "a large Go codebase"),
+            ("Swift", "You ship Swift apps"),
+            ("Swift", "Write clean Swift."),
+            ("Go", "Go, Kubernetes and Docker"),
+            ("Go", "- Go (preferred)\n- Python"),
+            ("Unity", "Unity (C#)\nBlender"),
+            ("Unity", "Unity"),
+            ("Unity", "Engines such as Unity and Godot"),
+            ("Unity", "Strong knowledge of Unity."),
+            ("Unity", "Unity 6 or later"),
+            ("Unity", "Unity is a big plus."),
+            ("Swift", "iOS (Swift)"),
+            ("Go", "Our services are Go-based"),
         ):
             self.assertTrue(sheet.uses(word.lower(), text), text)
         for word, text in (
@@ -553,6 +689,21 @@ class Match(unittest.TestCase):
             ("Go", "MONOPOLY GO! and more"),
             ("Swift", "a swift response"),
             ("Swift", "Swift action and swift, clear answers"),
+            ("Swift", "Swift, clear communication is essential."),
+            ("Swift", "Swift / clear communication"),
+            ("Swift", "Swift code reviews keep us moving."),
+            ("Go", "Go, team!"),
+            ("Swift", "Swift, C-level decisions"),
+            ("Go", "Go 100% remote"),
+            ("Go", "Go (and grow) with us"),
+            ("Go", "Go code the future with us"),
+            ("Go", "Go experience our culture"),
+            ("Go", "Ready to go and react quickly"),
+            ("Unity", "Unity, respect and trust."),
+            ("Unity", "We believe in Unity, Respect and Trust."),
+            ("Unity", "Our values:\nIntegrity\nUnity\nRespect"),
+            ("Unity", "values such as Trust, Unity, and Respect"),
+            ("Unity", "A sense of Unity and belonging"),
         ):
             self.assertFalse(sheet.uses(rf"\b{word.lower()}\b" if word != "Unity" else "unity", text), text)
         self.assertTrue(sheet.uses(r"go\b|golang", "We like golang"))
@@ -583,6 +734,15 @@ class Rules(unittest.TestCase):
             "You set up MFA in Active Directory.",
             "US National Salary Range",
             "You know hot work permits.",
+            "In your first year you ship a game.",
+            "You learn a lot in your first year.",
+            "We are in our third year.",
+            "The team is in its second year.",
+            "You join us in the final year of the project.",
+            "Over the last year, you have built games.",
+            "What you will do in your first year:",
+            "The game is in the final year of development.",
+            "We won a prize for the third year in a row.",
         ):
             self.assertEqual(self.check(text), "OK")
 
@@ -628,6 +788,21 @@ class Rules(unittest.TestCase):
             "You need a valid work permit.",
             "You can legally work in the United States.",
             "Regardless of visa status, you must be authorized to work here.",
+            "You must be in your final year.",
+            "Applicants in their penultimate year are eligible.",
+            "You are currently in your second or third year.",
+            "Entering your final year.",
+            "In your final year.",
+            "Candidates must be in the final year.",
+            "You have completed your second year.",
+            "You are a third-year or above.",
+            "Penultimate year preferred.",
+            "Open to 3rd year or higher.",
+            "Open to final-year applicants.",
+            "Must be in 3rd year.",
+            "You should be entering the final year.",
+            "Must be a rising third-year.",
+            "You will be in your junior or senior year.",
         ):
             self.assertEqual(self.check(f"We make games. {sentence} We eat lunch."), f"Check: {sentence}")
 
@@ -657,6 +832,10 @@ class Rules(unittest.TestCase):
             "Pursuing a PhD in graphics.\nWe prefer:\nYou know games.\nHourly PhD Pay",
             "Education: Enrolled in an accredited PhD program.",
             "Preferred qualifications\nYou know graphics.\nMinimum qualifications\nPursuing a PhD in graphics.",
+            "Pursuing a PhD degree in computer science, graphics, or a related field.",
+            "Applicants must be pursuing a PhD in graphics and have strong skills in C++.",
+            "Students currently enrolled in a PhD program in computer science.",
+            "Candidates must currently be enrolled in a PhD program.",
         ):
             self.assertRegex(self.check(text), "^No: only for PhD students", text)
         for text in (
@@ -684,6 +863,18 @@ class Rules(unittest.TestCase):
             "PhD students preferred.",
             "Pursuing a PhD, or equivalent practical experience.",
             "Four Ph.D. students founded us.",
+            "Pursuing a PhD is an advantage.",
+            "Pursuing a PhD is a nice-to-have.",
+            "Pursuing a PhD in computer science is an advantage.",
+            "Pursuing a PhD in graphics would make you stand out.",
+            "Pursuing a PhD gives you an edge.",
+            "Pursuing a PhD counts in your favor.",
+            "Currently enrolled in a PhD program is an asset.",
+            "Candidates pursuing a PhD get a mentor.",
+            "Students pursuing a PhD are at an advantage.",
+            "Being a PhD student is helpful.",
+            "Nice-to-haves\nPursuing a PhD in graphics.",
+            "Minimum qualifications\nYou know graphics.\nWhat makes you stand out\nPursuing a PhD in graphics.",
         ):
             self.assertRegex(self.check(text), "^(Check: |OK)", text)
 
@@ -1458,6 +1649,294 @@ class Run(unittest.TestCase):
         self.assertNotIn("Acme 1", rows)
         self.assertEqual((rows["Acme 2"]["Closes"], rows["Acme 3"]["Closes"].date()), ("not given", date(2027, 1, 25)))
         self.assertRegex(printed, r"are closed: 2\. ")
+
+    OTHER = "https://acme.wd1.myworkdayjobs.com/{}Other/job/Austin/Tools_R{}-1"
+
+    def test_a_job_with_two_addresses_is_open_while_one_shows_it(self):
+        first, second = self.workday(1001), self.OTHER.format("wday/cxs/acme/", 1001)
+        data = self.site.answers[first]
+        self.two((self.OTHER.format("", 1001), "Unity Intern", (2026, 12, 20), {"company": "Acme 1001"}))
+        for answers, match, link in (
+            ({first: 404, second: data}, 1, self.OTHER.format("", 1001)),
+            ({first: data, second: 404}, 1, self.WORKDAY.format("", 1001)),
+            ({first: 500, second: data}, 1, self.OTHER.format("", 1001)),
+            ({first: 404, second: 500}, "text not read", self.OTHER.format("", 1001)),
+            ({first: 500, second: 404}, "text not read", self.WORKDAY.format("", 1001)),
+            ({first: 404, second: 404}, None, None),
+        ):
+            shutil.rmtree(self.root / "data/cache", ignore_errors=True)
+            self.site.answers |= answers
+            _, printed = self.run_sheet()
+            row = self.companies().get("Acme 1001", {"Match": None, "Apply": None})
+            self.assertEqual((row["Match"], row["Apply"]), (match, link), answers)
+            self.assertRegex(printed, rf"are closed: {1 if match else 2}\. ")
+
+    def test_the_next_day_tries_the_other_address_of_a_job(self):
+        first, second = self.workday(1001), self.OTHER.format("wday/cxs/acme/", 1001)
+        self.two((self.OTHER.format("", 1001), "Unity Intern", (2026, 12, 20), {"company": "Acme 1001"}))
+        self.run_sheet()
+        self.assertNotIn(second, self.site.asked, "the first address was enough")
+        self.site.answers |= {first: 404, second: self.site.answers[first]}
+        self.run_sheet(TODAY + timedelta(1))
+        self.assertEqual((self.companies()["Acme 1001"]["Match"], self.companies()["Acme 1001"]["Apply"]), (1, self.OTHER.format("", 1001)))
+        self.site.answers[second] = 404
+        self.run_sheet(TODAY + timedelta(2))
+        self.assertNotIn("Acme 1001", self.companies())
+
+    ASHBY = "https://api.ashbyhq.com/posting-api/job-board/odd?includeCompensation=true"
+
+    def test_an_odd_field_of_a_posting_does_not_stop_the_workbook(self):
+        good = {"id": UUID, "title": "Unity Intern", "location": "Austin, TX", "jobUrl": "https://x", "descriptionPlain": "Fun." + LONG}
+        for odd in ({"a": 1}, ["x"], 5, True):
+            shutil.rmtree(self.root / "data/cache", ignore_errors=True)
+            self.site.answers[LIST.format("two/dev")] = []
+            self.two((f"https://jobs.ashbyhq.com/odd/{UUID}", "Unity Intern", (2026, 12, 20), {"company": "Odd"}))
+            self.workday(1, title=odd, place=odd, endDate=odd, startDate="0001-01-01", text="Apply by March 3, 2027." + LONG)
+            self.site.answers[self.ASHBY] = {
+                "jobs": [good | {"compensation": {"compensationTierSummary": odd}, "publishedAt": [odd]}, {"id": odd, "title": odd}, odd]
+            }
+            self.run_sheet()
+            rows = self.companies()
+            self.assertEqual((rows["Odd"]["Match"], rows["Odd"]["Pay"], rows["Odd"]["Role"]), (1, "not given", "Unity Intern"), odd)
+            self.assertEqual((rows["Acme 1"]["Role"], rows["Acme 1"]["Place"]), ("Unity Intern", "Austin, TX"), odd)
+            self.assertEqual((rows["Acme 1"]["Match"], rows["Acme 1"]["Closes"].date()), (1, date(2027, 3, 3)))
+
+    def test_an_odd_record_of_a_board_does_not_stop_the_board(self):
+        self.site.answers[GREEN + "acme/jobs?content=true"]["jobs"] += [None, {"id": 8, "title": {"a": 1}}, {"id": 9, "title": None}]
+        code, printed = self.run_sheet()
+        self.assertEqual(code, 1)
+        self.assertRegex(printed, r"PARTLY FAILED Acme: 3 records without a usable form")
+        self.assertIn("Gameplay Intern", self.roles())
+
+    def test_a_job_that_a_board_cannot_show_in_full_is_not_closed(self):
+        self.site.answers[GREEN + "beta/jobs?content=true"]["jobs"].append({"title": "No number"})
+        self.run_sheet()
+        self.assertEqual(self.roles()["Web Developer Intern"]["Match"], "text not read", "the odd record can be this job")
+
+    def test_a_board_with_its_own_addresses_and_a_list(self):
+        self.site.answers[GREEN + "acme/jobs?content=true"]["jobs"][0]["absolute_url"] = "https://acme.example/careers/game-engineer"
+        self.site.answers[LIST.format("one/dev")][0]["title"] = "Game Eng Intern"
+        self.run_sheet()
+        rows = [r for r in self.rows("All") if r["Company"] == "Acme" and r["Role"].startswith("Game Eng")]
+        self.assertEqual(
+            [(r["Status"], r["Source"], r["Apply"]) for r in rows],
+            [("applied", "Acme board, One list", "https://acme.example/careers/game-engineer")],
+        )
+
+    def test_a_short_link_that_leads_over_a_counter_to_the_company(self):
+        page = self.site.answers["https://gamma.example/job/1"]
+        for company, final, answer in (
+            ("text", "https://studio.example/jobs/tools-intern", page),
+            ("no posting data", "https://studio.example/jobs/tools-intern", "<html></html>"),
+            ("two steps on its site", "https://studio.example/en/jobs/7", page),
+            ("a hiring system", "https://boards.greenhouse.io/beta/jobs/5", None),
+        ):
+            shutil.rmtree(self.root / "data/cache", ignore_errors=True)
+            self.site.answers[LIST.format("two/dev")] = []
+            self.two(("https://go.vansh.nyc/t", "Unity Intern", (2026, 12, 20), {"company": "Studio"}))
+            self.site.answers[LIST.format("one/dev")] = [
+                listed(1, final + "?utm_source=one", "Unity Developer (Internship)", (2026, 12, 21), company="Studio")
+            ]
+            self.site.answers |= {
+                "https://go.vansh.nyc/t": "https://count.example/click/123",
+                "https://count.example/click/123": "https://studio.example/jobs/7" if "/en/" in final else final,
+                "https://studio.example/jobs/7": "https://studio.example/en/jobs/7",
+            }
+            if answer:
+                self.site.answers |= {final: answer, final + "?utm_source=one": answer}
+            self.run_sheet()
+            rows = [r for r in self.rows("All") if r["Company"] == "Studio"]
+            self.assertEqual([(r["Apply"].split("?")[0], r["Source"]) for r in rows], [(final, "One list, Two list")], company)
+            self.site.answers[LIST.format("one/dev")] = [listed(1, "https://x.example/1", "Web Intern", (2026, 12, 21))]
+            self.run_sheet()
+            self.assertEqual(self.companies()["Studio"]["Apply"], final, company)
+
+    def test_a_page_that_stands_in_the_way_is_not_the_address_of_a_job(self):
+        self.site.answers[LIST.format("two/dev")] = []
+        for n, gate in enumerate(
+            ("/careers", "/", "/en-us/jobs/search", "/login?next=/jobs/{}", "/check?return=/jobs/{}", "/cookies-are-off", "/error/404"), 1
+        ):
+            for k in (1, 2):
+                here = f"https://s{n}.example/jobs/{k}"
+                self.two((f"https://go.vansh.nyc/{n}x{k}", f"Unity Intern {'AB'[k - 1]}", (2026, 12, 20), {"company": f"S{n} {k}"}))
+                self.site.answers |= {
+                    f"https://go.vansh.nyc/{n}x{k}": f"https://count.example/{n}/{k}",
+                    f"https://count.example/{n}/{k}": here,
+                    here: f"https://s{n}.example" + gate.format(k),
+                    f"https://s{n}.example" + gate.format(k): "<html></html>",
+                }
+        self.run_sheet()
+        rows = self.companies()
+        for n in range(1, 8):
+            self.assertEqual([rows[f"S{n} {k}"]["Apply"] for k in (1, 2)], [f"https://s{n}.example/jobs/{k}" for k in (1, 2)])
+
+    def test_a_page_that_says_nothing_about_a_job_joins_no_jobs(self):
+        self.site.answers[LIST.format("two/dev")] = []
+        for k, word in enumerate(("Unity", "Android"), 1):
+            self.two((f"https://old.example/job/{k}", f"{word} Intern", (2026, 12, 20), {"company": "Moved"}))
+            self.site.answers[f"https://old.example/job/{k}"] = "https://new.example/welcome"
+        self.site.answers["https://new.example/welcome"] = "<html></html>"
+        self.run_sheet()
+        self.assertEqual(len([r for r in self.rows("All") if r["Company"] == "Moved"]), 2)
+
+    def test_closed_and_broken_pages_of_some_boards_do_not_stop_the_next_board(self):
+        for fault in ("<html>Job not found</html>", 500, OSError("cable")):
+            shutil.rmtree(self.root / "data/cache", ignore_errors=True)
+            self.site.answers[LIST.format("two/dev")] = []
+            for n in range(1, 9):
+                number = UUID.replace("0c88", f"{n}c88")
+                api = f"https://api.ashbyhq.com/posting-api/job-board/b{n}?includeCompensation=true"
+                self.two((f"https://jobs.ashbyhq.com/b{n}/{number}", "Unity Intern", (2026, 12, 20), {"company": f"Board {n}"}))
+                self.site.answers |= {api: {"jobs": [{"id": "x", "title": "Cook"}]}, f"https://jobs.ashbyhq.com/b{n}/{number}": fault}
+            self.site.answers[f"https://jobs.ashbyhq.com/b8/{number}"] = self.site.answers["https://gamma.example/job/1"]
+            self.run_sheet()
+            rows = self.companies()
+            self.assertEqual(rows["Board 8"]["Match"], 1, fault)
+            self.assertEqual(
+                [c for c in rows if c.startswith("Board")] == ["Board 8"], isinstance(fault, str), "a page without the job closes it"
+            )
+
+    def test_a_company_page_over_a_board_that_does_not_answer(self):
+        page, api = "https://www.beta.example/careers?gh_jid=5", GREEN + "beta/jobs?content=true"
+        self.site.answers[LIST.format("one/dev")], self.site.answers[LIST.format("two/dev")] = [], []
+        self.two((page, "Tools Intern", (2026, 10, 2), {"company": "Beta"}))
+        self.site.answers[page] = "<html></html>"
+        self.run_sheet()
+        self.assertEqual(self.companies()["Beta"]["Match"], 0.8)
+        for n, fault in enumerate((503, 404), 1):
+            self.site.answers[api] = fault
+            self.run_sheet(TODAY + timedelta(n))
+            self.assertEqual(self.companies()["Beta"]["Match"], 0.8, fault)
+
+    def test_the_next_day_reads_a_posting_that_had_no_text(self):
+        filled, gone, number = self.workday(1, text=""), self.workday(2, text=""), "744000149684819"
+        smart = f"https://api.smartrecruiters.com/v1/companies/Smart/postings/{number}"
+        self.two((f"https://jobs.smartrecruiters.com/Smart/{number}", "Unity Intern", (2026, 12, 20), {"company": "Smart"}))
+        self.site.answers[smart] = {"id": number, "name": "Unity Intern"}
+        self.run_sheet()
+        self.assertEqual({self.companies()[c]["Match"] for c in ("Acme 1", "Acme 2", "Smart")}, {"text not read"})
+        self.site.answers[filled]["jobPostingInfo"]["jobDescription"] = "Fun." + LONG
+        self.site.answers[smart]["jobAd"] = {"sections": {"jobDescription": {"text": "Fun." + LONG}}}
+        self.site.answers[gone] = 404
+        self.run_sheet()
+        self.assertFalse({filled, gone, smart} & set(self.site.asked), "not on the same day")
+        self.run_sheet(TODAY + timedelta(1))
+        rows = self.companies()
+        self.assertEqual((rows["Acme 1"]["Match"], rows["Smart"]["Match"]), (1, 1))
+        self.assertNotIn("Acme 2", rows)
+        self.assertEqual(self.site.asked.count(filled), 1)
+
+    def test_pages_without_data_count_once(self):
+        self.two(*((f"https://quiet.example/{n}", f"Unity Intern {n}", (2026, 12, 20), {"company": f"Quiet {n}"}) for n in (1, 2)))
+        self.site.answers |= {f"https://quiet.example/{n}": "<html></html>" for n in (1, 2, 3)}
+        self.run_sheet()
+        self.two(("https://quiet.example/3", "Unity Intern 3", (2026, 12, 20), {"company": "Quiet 3"}))
+        self.run_sheet()
+        self.assertIn("https://quiet.example/3", self.site.asked, "two pages are not three")
+
+    def test_a_board_that_does_not_answer_keeps_the_text_of_its_jobs(self):
+        acme, beta = (GREEN + f"{n}/jobs?content=true" for n in ("acme", "beta"))
+        good = {a: self.site.answers[a] for a in (acme, beta)}
+        self.run_sheet()
+        first = self.roles()
+        for n, fault in enumerate((503, OSError("cable"), 404, {"jobs": []}, {"jobs": None}, "<html>", 403), 1):
+            self.site.answers |= {acme: fault, beta: fault}
+            code, printed = self.run_sheet(TODAY + timedelta(n))
+            rows = self.roles()
+            self.assertRegex(printed, "FAILED Acme: ")
+            for role in ("Game Engineer Intern", "Tools Intern"):
+                for column in ("Match", "Rules", "Skills that match"):
+                    self.assertEqual(rows[role][column], first[role][column], (role, fault))
+            self.assertRegex(printed, r"earlier day.*: 2\. ")
+        self.site.answers |= {acme: board((2, "Gameplay Intern", "Austin, TX", "2026-12-20", "Fun")), beta: good[beta]}
+        self.run_sheet(TODAY + timedelta(8))
+        self.assertNotIn("Game Engineer Intern", self.roles(), "the board answers and no longer shows it")
+        self.assertIn("Tools Intern", self.roles())
+        self.site.answers[acme] = 503
+        self.run_sheet(TODAY + timedelta(9))
+        self.assertEqual(self.roles()["Game Engineer Intern"]["Match"], "text not read", "the text of a closed job does not come back")
+
+    def test_a_hidden_job_that_closes_on_its_own_page(self):
+        own = f"https://jobs.ashbyhq.com/hides/{UUID}"
+        self.two((own, "Unity Intern", (2026, 12, 20), {"company": "Hides"}))
+        self.site.answers |= {
+            "https://api.ashbyhq.com/posting-api/job-board/hides?includeCompensation=true": {
+                "jobs": [{"id": "x", "title": "Cook", "jobUrl": "https://x"}]
+            },
+            own: self.site.answers["https://gamma.example/job/1"],
+        }
+        self.run_sheet()
+        self.assertEqual(self.companies()["Hides"]["Match"], 1)
+        self.site.answers[own] = 404
+        self.run_sheet(TODAY + timedelta(1))
+        self.assertNotIn("Hides", self.companies())
+
+    def test_a_workday_board_that_gives_only_some_of_its_jobs(self):
+        path = self.root / "sources.toml"
+        search = '[sheet.workday]\n"Big" = { url = "https://big.wd1.myworkdayjobs.com/Site", search = "intern" }\n[sheet.greenhouse]'
+        path.write_text(path.read_text(encoding="utf-8").replace("[sheet.greenhouse]", search), encoding="utf-8")
+        api = "https://big.wd1.myworkdayjobs.com/wday/cxs/big/Site/jobs"
+        found = [
+            {"title": f"Unity Intern {n}", "externalPath": f"/job/Austin/Unity_R{n}", "locationsText": "Austin, TX"} for n in range(1, 23)
+        ]
+        info = {"location": "Austin, TX", "jobDescription": "Fun." + LONG}
+        self.site.answers |= {api[:-5] + j["externalPath"]: {"jobPostingInfo": info | {"title": j["title"]}} for j in found}
+        pages = {}
+
+        class Pages(Site):
+            def __call__(self, url, body=None, seconds=None):
+                if url == api:
+                    self.answers[api] = pages.get(body["offset"], {"total": 0, "jobPostings": []})
+                return super().__call__(url, body)
+
+        self.site = Pages(self.site.answers)
+
+        def big():
+            return len([r for r in self.rows("All") if r["Company"] == "Big"])
+
+        pages[0] = {"total": 22, "jobPostings": []}
+        code, printed = self.run_sheet()
+        self.assertEqual((code, big()), (1, 0))
+        self.assertRegex(printed, r"\nFAILED Big: .*0 of 22")
+        for more in ({"total": 0, "jobPostings": []}, 500):
+            pages.update({0: {"total": 22, "jobPostings": found[:20]}, 20: more})
+            code, printed = self.run_sheet()
+            self.assertIn(api, self.site.asked, "a part of a board is not kept as the whole")
+            self.assertEqual((code, big()), (1, 20), "the jobs that it gave still count")
+            self.assertRegex(printed, r"PARTLY FAILED Big: .*20 of 22")
+        pages[20] = {"total": 0, "jobPostings": found[20:]}
+        _, printed = self.run_sheet()
+        self.assertEqual(big(), 22)
+        self.assertNotIn("FAILED Big", printed)
+        self.run_sheet()
+        self.assertNotIn(api, self.site.asked)
+
+    def test_the_check_and_the_sheet_agree_on_found_jobs(self):
+        good = {"company": "Hand Studio", "title": "Unity Intern", "place": "Austin, TX", "url": "https://hand.example/9"}
+        self.site.answers |= {"https://hand.example/9": "<html></html>", "HTTPS://hand.example/9": "<html></html>"}
+        for more, want in (
+            ({}, True),
+            ({"posted": None, "closes": None, "pay": None, "text": None}, True),
+            ({"url": " HTTPS://hand.example/9 "}, True),
+            ({"posted": "1970-01-01", "text": "Apply by March 3, 2027."}, True),
+            ({"posted": "0001-01-01"}, False),
+            *(({field: value}, False) for field in good for value in ("", "  ", None, 5, ["x"], "Half \ud83d")),
+            *(
+                ({"url": url}, False)
+                for url in ("https://", "http:///x", "https://?x", "https:// /x", "https://a:b/", "hand.example", "ftp://a.example")
+            ),
+            *(({field: 5}, False) for field in ("posted", "closes", "pay", "text")),
+            *(({field: "2027-1-5"}, False) for field in ("posted", "closes")),
+        ):
+            (self.root / "data/found.json").write_text(json.dumps([good | more]))
+            _, printed = self.run_sheet()
+            self.assertEqual(not jobs.found_problems(self.root), want, more)
+            self.assertEqual("found by hand: 1 record" not in printed, want, more)
+            self.assertEqual("Hand Studio" in self.companies(), want, more)
+        (self.root / "data/found.json").write_text(json.dumps([good | {"sources": "x", "salary": 5}]))
+        self.assertEqual(len(jobs.found_problems(self.root)), 2)
+        self.run_sheet()
+        self.assertIn("Hand Studio", self.companies(), "a field that nobody knows loses no job")
 
     def test_no_skills_file(self):
         (self.root / "skills.toml").unlink()
