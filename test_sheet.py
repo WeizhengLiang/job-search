@@ -708,6 +708,24 @@ class Match(unittest.TestCase):
             self.assertFalse(sheet.uses(rf"\b{word.lower()}\b" if word != "Unity" else "unity", text), text)
         self.assertTrue(sheet.uses(r"go\b|golang", "We like golang"))
 
+    def test_go_as_a_verb_after_the_name_of_a_language(self):
+        for text in (
+            "Learn Python and go to conferences.",
+            "Write Python and go above and beyond.",
+            "You know SQL, go further and learn more.",
+            "Python and go-to-market work",
+        ):
+            self.assertFalse(sheet.uses(r"\bgo\b", text), text)
+        for text in (
+            "Python, Go and Rust",
+            "python, go and rust",
+            "You know Python and go.",
+            "Skills: python, go\nGames",
+            "python and go programming",
+            "Using Python and Go to build tools",
+        ):
+            self.assertTrue(sheet.uses(r"\bgo\b", text), text)
+
 
 class Rules(unittest.TestCase):
     def check(self, text, title="Game Engineer Intern", **more):
@@ -878,6 +896,26 @@ class Rules(unittest.TestCase):
         ):
             self.assertRegex(self.check(text), "^(Check: |OK)", text)
 
+    def test_a_school_that_offers_a_phd_takes_other_students_too(self):
+        for text in (
+            "You must be enrolled at a PhD-granting institution.",
+            "Candidates must be enrolled at a university that offers a PhD program.",
+            "You must be enrolled in a PhD-granting institution.",
+            "Must be enrolled in a university offering a PhD program.",
+        ):
+            self.assertEqual(self.check(text), f"Check: {text}")
+
+    def test_a_class_year_with_a_season_or_with_students(self):
+        for sentence in (
+            "Must be a junior by Summer 2027.",
+            "You must be a junior in Fall 2027.",
+            "Open to Junior and Senior students.",
+            "You will be a senior by May 2027.",
+        ):
+            self.assertEqual(self.check(f"We make games. {sentence} We eat lunch."), f"Check: {sentence}")
+        for sentence in ("You will work with senior engineers.", "You work with a senior in the tools team."):
+            self.assertEqual(self.check(sentence), "OK", sentence)
+
     def test_a_list_that_names_other_degrees_leaves_the_decision_to_the_owner(self):
         text = "Currently pursuing a PhD in computer science."
         self.assertRegex(self.check(text, degrees=["PhD"]), "^No: ")
@@ -913,6 +951,17 @@ class Details(unittest.TestCase):
         ):
             self.assertEqual(sheet.pay(text), want, text)
 
+    def test_pay_with_the_name_of_the_currency(self):
+        for text, want in (
+            ("Salary: USD 30 - USD 40 per hour Type: Full Time", "USD 30 - USD 40 per hour"),
+            ("The expected hourly rate for this position is 20 USD – 86 USD. Actual", "20 USD – 86 USD"),
+            ("USD 110,000 to 150,000 per year", "USD 110,000 to 150,000 per year"),
+            ("Pay: 20 USD – 86 USD. You also get $500 per month.", "20 USD – 86 USD"),
+            ("We raised USD 30 million - USD 40 million.", None),
+            ("A lunch of 20 USD.", None),
+        ):
+            self.assertEqual(sheet.pay(text), want, text)
+
     def test_deadline(self):
         for text, want in (
             ("Applications close on January 29, 2027.", "2027-01-29"),
@@ -939,6 +988,19 @@ class Details(unittest.TestCase):
             sheet.deadline("The window is expected to close on: 1/19/2027"), (None, False), "nothing says that it is about applications"
         )
         self.assertEqual(sheet.deadline("The application window is expected to close on: 1/19/2027"), ("2027-01-19", False))
+
+    def test_a_date_for_priority_consideration_closes_no_job(self):
+        text = "Apply by December 15, 2026 for priority consideration. Applications will be accepted until the position is filled."
+        self.assertEqual(sheet.deadline(text), (None, False))
+        r = row(posted="2026-12-01", text=text)
+        self.assertEqual((sheet.over(r, TODAY), r["closes"]), (False, None), "the job stays open after that day")
+        for text, want in (
+            ("Apply by December 15, 2026 at 11:59 p.m. PT to receive full consideration.", None),
+            ("Apply by December 15, 2026 for priority consideration; applications close January 15, 2027.", "2027-01-15"),
+            ("Apply by January 15, 2027 for consideration.", "2027-01-15"),
+            ("Applications close January 15, 2027, and we encourage you to apply early.", "2027-01-15"),
+        ):
+            self.assertEqual(sheet.deadline(text), (want, bool(want)), text)
 
     def test_when_a_job_is_closed(self):
         for closes, text, want in (
@@ -1015,6 +1077,37 @@ class Join(unittest.TestCase):
         for one, two in (("/jobs/1", "/en/jobs/1/tools-intern"), ("/jobs/tools", "/jobs/7"), ("/tools-2027", "/tools-intern-2027")):
             rows = dict(url="https://acme.example" + one), dict(url="https://acme.example" + two, sources=["B"])
             self.assertEqual(len(self.join(*rows)), 1, two)
+
+    def test_a_company_whose_name_starts_like_another_one(self):
+        job = dict(title="Software Engineer Intern", place="Remote")
+        meta = job | dict(company="Meta", url="https://meta.example/jobs/tools")
+        base = job | dict(company="Metabase", url="https://metabase.example/careers/intern", sources=["B"])
+        self.assertEqual([r["company"] for r in self.join(meta, base)], ["Meta", "Metabase"])
+        self.assertEqual(len(self.join(meta, base | dict(company="Meta, Inc."))), 1)
+        for one, two in (
+            ("Riot", "Riot Games"),
+            ("Riot Games LLC", "Riot Games, Inc."),
+            ("CYLNDR", "CYLNDR Studios"),
+            ("Sony Interactive", "Sony Interactive Entertainment LLC"),
+            ("Acme", "Acme L.L.C."),
+            ("thatgamecompany", "That Game Company"),
+            ("2K", "2K Games"),
+            ("米哈游", "米哈游"),
+        ):
+            self.assertTrue(sheet.same_company(one, two) and sheet.same_company(two, one), (one, two))
+        for one, two in (
+            ("Samsung", "Samsung Semiconductor"),
+            ("Epic Games", "Epic Studios"),
+            ("Games Inc.", "Studios Inc."),
+            ("米哈游", "腾讯"),
+        ):
+            self.assertFalse(sheet.same_company(one, two) or sheet.same_company(two, one), (one, two))
+
+    def test_two_numbers_after_the_hash_are_two_jobs(self):
+        one, two = dict(url="https://example.com/careers#job-123"), dict(url="https://example.com/careers#job-124")
+        for more in ({}, dict(sources=["B"]), dict(sources=["B"], title="Tools Intern")):
+            self.assertEqual([r["url"] for r in self.join(one, two | more)], [one["url"], two["url"]], more)
+        self.assertTrue(sheet.keys("https://example.com/jobs/1#apply") & sheet.keys("https://example.com/jobs/1"))
 
     def test_different_jobs_stay_apart(self):
         self.assertEqual(len(self.join({}, dict(url="https://acme.example/jobs/2"))), 2, "one source shows two jobs with one name")
@@ -1135,6 +1228,21 @@ class Join(unittest.TestCase):
         ):
             rows = [row(**r) for r in rows]
             sheet.track(rows, {"a": tracked | more})
+            self.assertEqual([r["status"] for r in rows], want, what)
+
+    def test_a_status_for_a_title_without_the_words_software_engineer(self):
+        opening = {"company": "Acme", "role": "Agent Platform Intern", "place": "Austin", "url": "https://acme.example", "status": "skip"}
+        long, short = "Software Engineer Intern - Agent Platform", "Agent Platform Intern"
+        for what, jobs_there, more, want in (
+            ("the only job that fits", [long, "Software Engineer Intern", "Agent Designer Intern"], {}, ["skip", "new", "new"]),
+            ("two jobs that fit", [long, long], {}, ["new", "new"]),
+            ("two jobs that fit, one with the same words", [long, short], {}, ["new", "new"]),
+            ("a job for another team", [long], {"role": "Software Engineer Intern"}, ["new"]),
+            ("a job with fewer words", [short], {"role": long}, ["new"]),
+            ("another company", [long], {"company": "Beta"}, ["new"]),
+        ):
+            rows = [row(title=title, url=f"https://jobs{n}.example/acme") for n, title in enumerate(jobs_there)]
+            sheet.track(rows, {"a": opening | more})
             self.assertEqual([r["status"] for r in rows], want, what)
 
 
@@ -1471,6 +1579,41 @@ class Run(unittest.TestCase):
         _, printed = self.run_sheet()
         self.assertEqual(len([r for r in self.rows("All") if r["Role"].startswith("Tools Intern")]), 2)
         self.assertRegex(printed, r"1 .*short link.* twice")
+
+    def test_a_short_link_that_a_person_found_and_the_board_make_one_row(self):
+        text = "Must know Example engine, samplescript and mockbase."
+        hand = {"company": "Acme", "title": "Gameplay Intern", "place": "Austin, TX", "url": "https://go.vansh.nyc/h", "text": text}
+        (self.root / "data/found.json").write_text(json.dumps([hand]))
+        green = "https://boards.greenhouse.io/acme/jobs/"
+        for what, answers, want in (
+            ("the board", {"h": green + "2"}, [(green + "2", "found by hand, Acme board")]),
+            ("a page that counts visits, then the board", {"h": "https://count.example/9"}, [(green + "2", "found by hand, Acme board")]),
+            ("no answer", {"h": 400}, [("https://go.vansh.nyc/h", "found by hand"), (green.replace("//", "//job-") + "2", "Acme board")]),
+        ):
+            shutil.rmtree(self.root / "data/cache", ignore_errors=True)
+            self.site.answers |= {"https://count.example/9": green + "2"} | {f"https://go.vansh.nyc/{k}": v for k, v in answers.items()}
+            _, printed = self.run_sheet()
+            rows = [r for r in self.rows("All") if r["Role"] == "Gameplay Intern"]
+            self.assertEqual(sorted((r["Apply"], r["Source"]) for r in rows), sorted(want), what)
+            mine = next(r for r in rows if "found by hand" in r["Source"])
+            self.assertEqual(mine["Skills that match"], "Example engine, Samplescript, Mockbase", "the text that the person saved stays")
+            self.assertNotRegex(printed, "earlier day", what)
+
+    def test_a_link_in_capital_letters_can_be_clicked(self):
+        url = "HTTPS://hand.example/1"
+        hand = {"company": "Hand Studio", "title": "Unity Intern", "place": "Austin, TX", "url": url, "text": "Fun."}
+        (self.root / "data/found.json").write_text(json.dumps([hand]))
+        self.run_sheet()
+        cell = next(line[8] for line in self.book()["All"].iter_rows(min_row=2) if line[2].value == "Hand Studio")
+        self.assertEqual((cell.value, cell.hyperlink and cell.hyperlink.target), (url, url))
+
+    def test_two_jobs_on_one_page_stay_two_rows_and_ask_for_it_once(self):
+        page = "https://example.com/careers"
+        self.two(*((f"{page}#job-{n}", "Unity Intern", (2026, 12, 20), {"company": "Hash"}) for n in (123, 124)))
+        self.site.answers |= {f"{page}#job-{n}": "<html></html>" for n in (123, 124)}
+        self.run_sheet()
+        self.assertEqual(sorted(r["Apply"] for r in self.rows("All") if r["Company"] == "Hash"), [f"{page}#job-123", f"{page}#job-124"])
+        self.assertEqual(len([u for u in self.site.asked if u.startswith(page)]), 1, "a site never sees what stands after the hash")
 
     def test_a_job_that_is_newer_than_the_kept_board(self):
         self.run_sheet()

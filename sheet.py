@@ -8,6 +8,7 @@ sources.toml, the skills in skills.toml.
 import asyncio, hashlib, json, re, sys, time, tomllib
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from datetime import date, datetime, timedelta, timezone
 from html import unescape
 from http.client import IncompleteRead
@@ -145,6 +146,7 @@ def pay(text):
     """The first pay range, or an amount with a time, in the words of the posting."""
     rules = (
         rf"\$\s?{NUMBER}(?:{UNIT}|\s?USD)?\s*(?:(?:--?|–|—|to)\s*\$?\s?{NUMBER}|and\s\$\s?{NUMBER})(?:{UNIT}|\s?USD\b)?",
+        rf"(?:\bUSD\s?{NUMBER}|(?<![\w.,$]){NUMBER}\s?USD\b)(?:{UNIT})?\s*(?:--?|–|—|to)\s*(?:USD\s?)?{NUMBER}(?:{UNIT}|\s?USD\b)?",
         rf"\$\s?{NUMBER}{UNIT}",
         rf"\b(?:(?:hourly|monthly|annual|weekly|base)\s(?:\w+\s)?(?:rate|pay|salary|wage|compensation)|salary for this)\b[^.$\n]{{0,60}}\$\s?{NUMBER}",
     )
@@ -176,9 +178,9 @@ def deadline(text):
     sure, unsure = [], []
     for s in sentences(re.sub(r"(?i)\b([ap])\.m\.", r"\1m", text or "")):
         start = 0
-        for found in re.finditer(DATE, s, re.I):
+        for found in re.finditer(rf"(?:{DATE})(?:[^.,;\n]{{0,50}}?\bconsideration\b)?", s, re.I):  # such as "for priority consideration"
             remark = re.match(r"\s*\([^)]*\)", s[found.end() :])  # such as (first round)
-            about = s[start : found.start()] + (remark[0] if remark else "")
+            about = s[start : found.start()] + found[0] + (remark[0] if remark else "")
             start = found.end()
             if not re.search(rf"{LAST_DAY}(?:(?!20\d\d)[^.\n]){{0,30}}$", s[: found.start()], re.I) or re.search(FIRST_ROUND, about):
                 continue
@@ -596,7 +598,8 @@ def address(url, path=None, noise=NOISE):
     """An address without the words that only count visits. Capital letters stay, because they can tell two jobs apart."""
     parts = urlsplit(url)
     rest = urlencode(sorted((k, v) for k, v in parse_qsl(parts.query) if not re.match(noise, k, re.I)))
-    host, spot = (parts.hostname or "").removeprefix("www."), parts.fragment if "/" in parts.fragment else ""
+    host = (parts.hostname or "").removeprefix("www.")
+    spot = parts.fragment if re.search(r"[/\d]", parts.fragment) else ""  # it can name the job, such as #/position/1 or #job-1
     return f"{host}{parts.path if path is None else path}?{rest}#{spot}"
 
 
@@ -645,9 +648,20 @@ def keys(url):
     return found
 
 
+LEGAL_FORMS = set("inc incorporated llc llp lp ltd limited plc corp corporation co company gmbh ag sa pbc".split())
+KINDS = set("game games studio studios entertainment interactive software technology technologies labs platforms".split())
+
+
 def same_company(a, b):
-    a, b = (re.sub(r"\b(?:inc|llc|ltd|corp|corporation|co|company)\b|[^a-z0-9]", "", name.lower()) for name in (a, b))
-    return a == b or min(len(a), len(b)) >= 4 and (a.startswith(b) or b.startswith(a))
+    """True when the names are equal, or the longer one only adds a legal form or a word such as Games. Meta is not Metabase."""
+
+    def names(name, ends):
+        """The name without spaces, and what is left of it without some of the words at its end."""
+        parts = re.findall(r"\w+", name.lower().replace(".", ""))
+        return {"".join(parts[:n]) for n in range(1, len(parts) + 1) if ends.issuperset(parts[n:])}
+
+    every = LEGAL_FORMS | KINDS  # only one of the two may lose such a word, because Epic Games is not Epic Studios
+    return bool(names(a, LEGAL_FORMS) & names(b, every) or names(a, every) & names(b, LEGAL_FORMS))
 
 
 def title_words(title):
@@ -754,18 +768,21 @@ def track(rows, openings):
     """Copy the status of the openings that the owner tracks.
 
     Without the same address, the company, the title and the city must fit exactly one row, and no number may differ.
+    The title of the row can add the words Software Engineer.
     A wrong "applied" would hide a new job, so any doubt leaves "new".
     """
     for r in rows:
         r["status"] = "new"
     for o in openings.values():
         names, place = keys(o["url"]), cities(re.sub(r"(?i)\s+or\s+", "; ", o.get("place", "")))
+        title = title_words(o["role"])
+        titles = title, tuple(sorted({*title, "software", "engineer"}))
         hits = [r for r in rows if r["names"] & names]
         if not hits:
             hits = [
                 r
                 for r in rows
-                if title_words(r["title"]) == title_words(o["role"])
+                if title_words(r["title"]) in titles
                 and same_company(r["company"], o["company"])
                 and (cities(r["place"]) & place or not cities(r["place"]) and not place)
                 and not apart(r["names"], names)
@@ -797,6 +814,8 @@ KNOWS = (
     r"(?i)(?:\b(?:in|with|using|like|such as|knows?|learn|uses?|via)|\be\.g\.,?"
     r"|\b(?:knowledge|understanding|use|usage|grasp|command|mastery|fundamentals|basics|familiarity|experience|years|versions?) of)\s+$"
 )
+# What follows a name in small letters. "python and go." names a language, "Learn Python and go to conferences" does not
+LIST_GOES_ON = r"[ \t]*(?:$|[^\w\s-]|\n|(?:and|or|is|are)\b)"
 VALUES = r"(?i)\b(?:values|principles|believe|spirit|sense|trust|respect|integrity|belonging)\b"  # the words around unity as a value
 
 
@@ -808,9 +827,12 @@ def uses(pattern, text):
         before, after = text[max(0, found.start() - 40) : found.start()], text[found.end() : found.end() + 40]
         if re.search(r"\w$", before):
             continue  # the end of a longer word, such as community
-        if re.search(TECH + NEAR + "$", before) or re.match(rf"{NEAR}{TECH}|\s*\({TECH}", after):
+        small = found[0].strip()[0].islower()
+        if re.match(rf"{NEAR}{TECH}|\s*\({TECH}", after):
             return True
-        if found[0].strip()[0].islower():
+        if re.search(TECH + NEAR + "$", before) and (not small or re.match(LIST_GOES_ON, after) or re.match(OWN, after)):
+            return True
+        if small:
             continue
         if re.match(OWN, after) or re.search(WRITES, before):
             return True
@@ -877,7 +899,9 @@ CLASS = (
     # A senior can also be an engineer, so the word college or the end of the sentence must tell
     rf"|\b(?:college|university) {YEARS}\b"
     rf"|\b(?:you are|you[’']re|must be|be|either|currently|current|incoming|entering|as) (?:currently |either )?(?:an? )?{YEARS}(?:(?:,| or|,? or an?|/) ?{YEARS})*"
-    r"(?=\s*(?:$|[.,;)!]|(?:at an?|in an? (?:\w+ ){0,3}(?:college|university|school|program|degree)|pursuing|majoring|studying|enrolled|students?|undergrad\w*)\b))"
+    r"(?=\s*(?:$|[.,;)!]|(?:at an?|in an? (?:\w+ ){0,3}(?:college|university|school|program|degree)|pursuing|majoring|studying|enrolled|students?|undergrad\w*)\b"
+    rf"|(?:by|in|as of|during)\s+(?:the\s+)?(?:{SEASON}|{WHEN})))"
+    rf"|\b{YEARS}(?:\s*(?:,|/|\bor\b|\band\b)\s*{YEARS})*\s+(?:students?|undergrad\w*)\b"
     rf"|\b{NTH}[- ]year\b(?=[^.\n]{{0,30}}\b(?:students?|undergrad\w*|college|university|studies|degree|bachelor\w*|master\w*)\b)"
     # Without such a word, the year must belong to the person who applies. "In your first year you ship a game" does not count
     r"|\bpenultimate[- ]years?\b"
@@ -918,7 +942,8 @@ KIND = r"(?:(?:an?|the|your|current|full[- ]time|active|enrolled|accredited|\w+[
 WHO = r"(?i)^(?:[^:.]{1,40}:\s*)?(?:(?:the |all |our )?(?:you|candidates?|applicants?|students?|interns?)\s+)?"
 STUDIES = (
     r"(?:(?:currently|actively|presently)\s+)?(?:enrolled|pursuing|working towards?|completing)\b"
-    rf"(?:(?!\b(?:with|for|alongside|and|or|by)\b)[^.,;])*?{DOCTOR}"
+    # not "enrolled at a school that offers a PhD", and not "a PhD-granting school"
+    rf"(?:(?!\b(?:with|for|alongside|and|or|by|at|that|which|offer\w*)\b)[^.,;])*?{DOCTOR}(?!-|\s+grant)"
 )
 VERB = (
     r"\b(?:is|are|was|were|will|would|can|could|may|might|has|have|helps?|gives?|makes?|means?|counts?|adds?|brings?|puts?|sets?|gets?|earns?"
@@ -1258,7 +1283,8 @@ class Reader:
         `board` names the board of a page in a hiring system. Such a page without data says that this job is closed, and
         nothing about the other boards there.
         """
-        host, short, name = host_of(url), re.search(self.rules["short"], url), f"page {address(url)}"
+        host, short, seen = host_of(url), re.search(self.rules["short"], url), url.split("#")[0]  # no site sees what follows the hash
+        name = f"page {address(seen)}"
         known = any((self.cache.get(name, KEEP) or {}).values())
         if not known and not board and self.cache.get(f"no posting data {host}", WEEK):
             raise Unread(SILENT)
@@ -1331,6 +1357,11 @@ class Reader:
                     take(location, sure)
             url = location
         raise Unread("too many redirects")
+
+    async def unhide(self, r):
+        """Find the address behind the short link of a job that has its text already. Its other words stay as they are."""
+        with suppress(Exception):  # the row stays, also when nobody can read the link
+            await self.follow(r)
 
     async def fill(self, r):
         """Add what the company's own page says to a row. Write down why when that fails.
@@ -1461,6 +1492,8 @@ async def collect(root, config, reader, today):
     if all(isinstance(answer, Exception) for answer in answers[1:]):  # the file of the jobs found by hand is no source that answers
         sys.exit("No source answered, so the sheet stays as it was.\n" + "\n".join(f"FAILED {f}" for f in failed))
     rows = join_names(rows)
+    await asyncio.gather(*(reader.unhide(r) for r in rows if r["text"] and re.search(rules["short"], r["url"])))
+    rows = join_names(rows)  # now a job with a short link can have the address of another row
     waiting = sorted((r for r in rows if not r["text"]), key=lambda r: r["posted"] or "", reverse=True)
     print(f"{len(rows)} entries fit. Reading the pages of {len(waiting)}. This takes up to 15 minutes.", flush=True)
     await asyncio.gather(*(reader.fill(r) for r in waiting))
@@ -1567,7 +1600,7 @@ def write(path, lines, today, report):
                 elif isinstance(value, str) and cell.data_type == "f":
                     cell.data_type = "s"  # a title that starts with = is text, not a formula
             link = page.cell(number, list(COLUMNS).index("Apply") + 1)
-            if re.match(r"https?://", str(link.value)):
+            if re.match(r"(?i)https?://", str(link.value)):
                 link.hyperlink, link.font = link.value, Font(color="0563C1", underline="single")
         page.freeze_panes, page.auto_filter.ref = "A2", f"A1:{page.cell(1, len(COLUMNS)).column_letter}{page.max_row}"
     page = book.create_sheet("How to read")
