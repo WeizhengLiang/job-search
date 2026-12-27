@@ -19,7 +19,4 @@ location:
   country: "United States"
   city: "Los Angeles"
   timezone: "PST"
-  visa_status: "Permanent resident. No sponsorship needed."
-  authorized_in: ["United States", "China"]
-  needs_sponsorship: false
 spend_tier: standard

@@ -5,7 +5,6 @@ Facts that cost time to learn. Add a line with a date when a search teaches some
 ## The owner
 
 - Wants engineering, or engineering mixed with design. Small studios and tech companies count as much as big studios.
-- Can work in the United States (permanent resident) and in mainland China (Chinese citizen). Spain needs a work visa.
 - Said yes to the Bay Area, New York and Dublin, Ohio. Has not been asked about Pittsburgh. (2026-12-26)
 - Graduates in May 2028. In China that is 2028届 (September 2027 to August 2028). Many Chinese postings name this class year, so read it first. (2026-12-26)
 - Chinese studios often want three months and four days a week. A summer from the middle of May to the middle of August fits.

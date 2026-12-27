@@ -7,5 +7,5 @@ status = "found"
 checked = 2026-12-24
 resume = "software"
 order = 12
-fit = "Los Angeles only. Python and TypeScript. A green card meets its export rule."
-open_points = ["Degree in Computer Science or related."]
+fit = "Los Angeles only. Python and TypeScript."
+open_points = ["Degree in Computer Science or related.", "Export rule (ITAR): applicants must be U.S. persons, as the posting defines them."]
