@@ -10,37 +10,65 @@
 ### Masterworks Studios
 
 **Co-founder & Technical Designer**
-Austin, TX · Jul – Dec 2026
+Austin, TX · Jul 2026 – Dec 2026
+
+Link: https://masterworks-studios.com/
 
 - Implemented turn order, movement and card effects for a hex-grid RPG in C# and .NET. Players and AI opponents use the same targeting and cost rules.
 - Simulated each card on a copy of the battle. The Godot preview showed damage, movement and costs without changing the live encounter.
 - Extended the enemy-intent system so that enemies keep their planned target. Stepping out of reach forces a miss, even if another hero is nearby.
-- Reworked attack warnings after QA found players missed them. Moved a thicker red outline inside the yellow selection ring to show both the threat and the selected hero on one hex.
+- Reworked attack warnings that players could miss. Moved a thicker red outline inside the yellow selection ring to show both the threat and the selected hero on one hex.
 - Connected Godot to the C# simulation through a read-only API. Players could preview a card’s damage and movement without changing the battle.
-- Cut a test battle save from 61,909 to 13,180 bytes (79% smaller) by storing the authored setup, random seed and inputs instead of battle state. Checked the game state after each replayed action to catch divergence.
+- Cut a test battle save from 61,909 to 13,180 bytes (79% smaller) by storing the authored setup, random seed and inputs instead of battle state. Checked the state after each replayed action.
 - Moved autosave writes to a worker thread in .NET 8. Across 1,500 samples in a reference battle, autosave took 0.86 ms at p99 on the game thread, excluding disk I/O.
-- Built a Python regression suite for coding agents. Each trial starts from the code before a past merged change, in an isolated Git worktree, and checks the patch against that change's tests and previously passing tests.
+- Built a Python regression suite for coding agents. Each trial starts from the code before a past merged change, in an isolated Git worktree, and checks the patch against new and existing tests.
 - Turned past merged changes into Python benchmarks for LLM coding agents. Each task pairs the earlier revision with a test that fails there and passes on the known change.
 - Ran each attempt in a fresh Git worktree. An independent grader applied the reference tests, so a patch could pass AI review and still fail for breaking existing behavior.
 - Tracked first-attempt success (pass@1), three-run reliability (pass^3), token use and runtime. Fixed a reporting bug where a malformed retry record could hide a missing trial.
-- Paired 26 rules for command mistakes with a Claude transcript scanner that flags skipped reviews and unsupported claims. Required a line number and quotation for each model finding and limited spending per call.
+- Paired 26 rules for command mistakes with a Claude transcript scanner that flags skipped reviews and unsupported claims. Required a line number and quotation for each finding and capped spending.
 - Built a checker that reports precision and recall by error category and agreement across repeated scans. Covered the evaluation tools with 329 tests across seven Python suites.
 - Ran the studio’s C# combat simulation on Linux and used it to test turn-based encounters outside Godot.
+- Led the engineering of The Last Page, a tactical card game: rules, saves, content pipeline and designer tools.
+- Rebuilt its C# battle engine as 21 modules in 10 layers, and wrote the contract for every game screen.
+- Built the importer that brought 206 cards from the designers’ spreadsheets into the game.
+- Turned past bugs into tests that grade AI coding agents, independent of any AI reviewer.
+- Made enemies commit to a target, so stepping out of reach forces a miss.
+
+### XR Lab, USC Iovine and Young Academy
+
+**Research Assistant**
+Jan 2026 – Jun 2026
+
+- Connected Unity to Apple Vision Pro and Meta Quest 3. Recorded motion capture in Vicon Shogun.
+- Integrated Unity projects with mixed reality headsets, Apple Vision Pro and Meta Quest 3.
+- Recorded motion capture with Vicon Shogun and cleaned up the data for use in Unity.
+- Tutored students in Unity and XR, and managed the lab’s equipment.
+
+### Linghe Tech.
+
+**Software Engineer Intern**
+Hangzhou · Nov 2023 – Feb 2024
+
+Link: https://www.taptap.cn/app/312927
 
 ### Shanghai Bamboo
 
 **Software Engineer Intern**
-Aug 2023 – Feb 2024
+Shanghai · Aug 2023 – Nov 2023
 
+### Bilin Planet
+
+**Software Engineer Intern**
+Shenzhen · Feb 2023 – Apr 2023
 
 ## Projects
 
 ### All Good Things
 
-**Gameplay Tools Programmer**
-USC thesis team · 2025–26
+**Engineer, Gameplay Tools**
+USC thesis team · Sep 2025 – Apr 2026
 
-Link: https://www.linkedin.com/company/all-good-things-scheherazadegames
+Link: https://wangbern.github.io/Scheherazade-Games/allgoodthings/
 
 - Proposed and built a Unity sequencer in C# for a webcam dance game. It coordinated poses, animation, dialogue and music across an expo show of 402 steps in 66 rounds.
 - Separated pose detection from Wwise beat timing in rounds that wait for a pose. Players could relax as soon as the camera recognized it, and the next move still started on beat.
@@ -50,11 +78,14 @@ Link: https://www.linkedin.com/company/all-good-things-scheherazadegames
 - Proposed and built the Unity sequencer for a webcam dance game. A player can release a pose as soon as the camera recognizes it while the music sets the pace of the next move.
 - Built the first practice loop, which returns players to a missed move. Worked with choreographers on tools to edit timing in a spreadsheet and test any of 402 steps in Unity.
 - Worked with choreographers on CSV import and export between spreadsheets and Unity, and built a tool to jump to any of 402 steps to test a move against the music.
+- Built the Unity sequencer that runs a webcam dance show: 402 steps of poses, animation and music.
+- Gave choreographers a spreadsheet for the timing and a tool to test any step in Unity.
+- Rebuilt the body tracking input, which sends poses from a webcam through TouchDesigner to Unity.
 
 ### Doodle Cards
 
 **Technical Director**
-Spring 2026
+Feb 2026 – May 2026
 
 Link: https://www.asa-games.com/doodle-cards/
 
@@ -69,26 +100,31 @@ Link: https://www.asa-games.com/doodle-cards/
 - Fixed a timer bug that could advance the round repeatedly after a battle. Wrote 130 tests for disconnects, rejoins, screen refreshes and mid-game exits.
 - Replaced a nested vote count with a single pass, and cached the drawings sent to reconnecting players.
 - Moved undo history on four drawing surfaces to OffscreenCanvas snapshots, which removed a full pixel read per stroke, and made PNG export asynchronous.
+- Led the shared screen of a multiplayer drawing game in Svelte. Built the rejoin protocol, with 130 tests.
 
 ### Masterworks of Horror
 
 **Technical Designer**
-USC Advanced Games Project · Spring 2026
+USC Advanced Games Project · Jan 2026 – Oct 2026
 
 Link: https://masterworks-of-horror.itch.io/masterworks-of-horror-the-prologue
 
 - Added two-play lookahead search to the hardest bots. They can play a weaker card first to set up a stronger combination.
-- Invited to demo the game’s AI opponent at the 2026 IEEE Conference on Games.
+- Team invited to demo the AI opponent at the 2026 IEEE Conference on Games.
 - Co-designed cards and built part of the tutorial for a 1v1 Unity game. Added haptic feedback, made replays reproduce matches reliably, and gave the hardest bots two-play lookahead to plan combos.
+- Added two-play lookahead to the hardest bots. Trained an AI from 26.5% to 45.4% wins against them.
 
 ### Fly Me 2 the Stars
 
 **Technical Designer**
-USC · Team of 2 · Spring 2026
+USC · Team of 2 · Feb 2026 – May 2026
+
+Link: https://weizhengliang.itch.io/fly-me-2-the-stars
 
 - Built a photo mode in Unreal Engine 5 with C++ and Blueprints for a space exploration story. Adjusting the exposure reveals hidden objects, and each photo records the discovery it shows.
 - Made the story wait for the player. Dialogue moves on when they enter orbit or photograph a discovery, and they can find each planet’s three discoveries in any order.
 - Moved dialogue and its triggers into Google Sheets, so scenes could change without a C++ rebuild.
+- Built a photo mode in Unreal Engine 5, C++ and Blueprints. Changing the exposure reveals hidden objects.
 
 ### Agent Kit
 
@@ -101,35 +137,62 @@ Link: https://github.com/WeizhengLiang/agent-kit
 - Wrote a harness that gives AI reviewers both clean patches and patches with known defects. It records which changes they block and which rule they cite.
 - Kept advisory comments from blocking merges. Limited automated fixes to two rounds, and checked that nothing unreviewed was merged except updates from main.
 
-### Personal finance agent
-
-**Independent project**
-NanoClaw
-
-- Run a private NanoClaw agent in Docker for personal finance tasks.
-
 ### Final Spark
 
 **Technical Director**
-MFA thesis · 2026–27
+MFA thesis · May 2026 – Present
 
 Link: https://final-spark-games.github.io/Summer-Prototype/
 
 - Built a design lab in Unity for the first card-battler version. Designers could edit a Google Sheet, reload it in place and replay the same battle to compare.
 - Built a drag-and-drop editor so designers could order fights and rewards without code.
 
+### Game-playing AI for Masterworks of Horror
+
+**Machine Learning**
+Oct 2026
+
+- Trained an AI to play a 1v1 card game with behavior cloning and reinforcement learning (PPO). Its win rate against the game's hardest bot rose from 26.5% to 45.4% over 392 test matches.
+
+### Dungball Domination
+
+**Gameplay Programmer**
+Ludum Dare 56 · Oct 2024
+
+Link: https://ldjam.com/events/ludum-dare/56/dungball-domination
+
+- A player asked for a ball that grows. Changed the rules within a week: the ball grows when it collects dung and shrinks as it rolls.
+- Placed 67th for Humor among 1,478 games in a 72-hour jam, with a team of 10.
+
+### Prime Engine extension
+
+**Engine Programmer**
+USC Game Engine course · Sep 2025 – Nov 2025
+
+- Added A* pathfinding in C++ to a course engine. Soldiers search a navmesh of 1,600 triangles, go around obstacles and follow a smoothed path.
+- Wrote gravity, sphere-to-box collision and camera culling, with debug lines to check each one in the scene.
+
+### Cookin’ Granny and Deep Space Escape
+
+**Designer & Producer**
+USC · Teams of 4 · Sep – Oct 2025
+
+- Made most of the cards and boards by hand for two board games. Tested five versions of Cookin’ Granny in one week, and the team turned a prison escape into one shopping cart that everybody steers.
+
+### More projects
+
+**Team and solo**
+2024 – 2026
+
+- Agent Kit (AI coding workflow), Prime Engine (C++ pathfinding and collision), Remfall (co-op networking), Dungball Domination (67th for Humor among 1,478 jam games), Knock Knock Alien Is Here (lead), Inner Investor (lead), PolySpell and a melee combat system (solo), and three board games (designer, producer).
+
 ## Education
 
-- M.S. in Game Design and Development, University of Southern California (Expected May 2028)
+- M.S. in Game Design and Development, GPA 3.94, University of Southern California (Expected May 2028)
 - B.A. in Computer Science, Rutgers University–New Brunswick (Jan 2024)
 
 ## Skills
 
-- Languages and tools (gameplay): C#, C++, TypeScript, Unity Editor, Wwise, Godot, .NET 8, FishNet, Git
-- Coursework (gameplay): Algorithms (A), Game Engine (A), Computer Animation and Simulation (A), Unreal Engine project in C++
-- Prototyping (technical-design): Unreal Engine 5, C++, Blueprints, Unity, C#, Godot, GDScript, Wwise, Excel
-- Web and networking (technical-design): TypeScript, Svelte, Bun, WebSockets, FishNet, Git
-- Languages (software): TypeScript, Python, C#, C++
-- Tools (software): Svelte, Bun, WebSockets, .NET 8, Linux, Docker, Git, GitHub Actions, Unity, Claude Code, Codex
-- Languages (ai): Python, TypeScript, C#, C++
-- Tools (ai): Linux, Docker, Claude Code, Codex, Git, GitHub Actions, unittest, NanoClaw
+- Engines and code: Unity, Unreal Engine 5, Godot, C#, C++, TypeScript, Python
+- Tools: Blueprints, .NET 8, Svelte, WebSockets, Wwise, Vicon Shogun, TouchDesigner, Git, Claude Code, Codex
+- Languages: English, Mandarin, Cantonese

@@ -159,13 +159,11 @@ The repo also contains AI agent plans. Be ready to explain `DialogManager`, `Gam
 | Three written answers | `job-search/riot/answers-v3.txt` (version 2 plus the owner's corrections). `answers-v2.txt` and `answers.txt` are older. The longer versions in this file are notes for interviews |
 | 40 hours a week, remote | Yes |
 | LinkedIn, GitHub, website | The links on the resume |
-| Authorized to work in the US | Yes |
-| Needs sponsorship | No |
 | Friends or family at Riot | None (told on 2026-12-25). Change this if you know someone by the time you apply |
 | Worked for Riot before | Owner answers |
 | Worked for Tencent or an affiliate in the last 12 months | No. Last month: n/a (told on 2026-12-25) |
 | How did you hear about this job | Owner answers. "Employee Referral" only if someone really refers you |
-| Address, languages, age, race, gender, privacy notice | Owner answers |
+| Address, languages, age, race, gender, permission to work, privacy notice | Owner answers |
 
 ## Transcript
 

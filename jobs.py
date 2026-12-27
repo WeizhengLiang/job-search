@@ -18,6 +18,30 @@ SECRETS = {
     "USC ID": r"\b\d{4}-?\d{2}-?\d{4}\b(?=.{0,20}USC)|USC ID\W{0,3}\d{6,}",
 }
 
+# Words that say which papers the owner holds or needs. The rule of a posting, such as "gives no sponsorship", is allowed.
+# These rules know common wordings, not all of them. `names_papers` brings sentences and settings into one form first.
+OWNER = r"(?<!if )(?<!if the )(?<!whether )(?<!whether the )\b(?:(?:the )?owner|I|he|she|Weizheng(?: Liang)?|(?:(?<=[.!?] )|(?<=\n))they)"
+START = r"""(?:^\W*|[.:;,("] ?)"""  # a sentence or a point of a list without a subject, which then means the owner
+GAP = r"(?:(?!about|been|that|to)[\w'’-]+ ){0,4}"  # a few words, such as "a valid blue"
+PAPER = r"(?:visas?|green cards?|permits?|passports?|citizenship|residency|(?:EAD|OPT|CPT|H-?1-?B|[FJ]-?1)(?!-))\b"
+STATUS = r"(?:permanent resident|citizen|US person)\b"
+MAY_WORK = r"(?:(?:authori[sz]ed|allowed|permitted|eligible|entitled) to|(?:authori[sz]ation|permission|right) to|legally) work\b"
+NO_NEED = r"(?:(?:needs?|requires?) no|(?:does not|doesn['’]t|do not|don['’]t) (?:need|require))"
+ANSWER = r"""[^\n.:|?]{0,60}[?:=|][\s|"'`*]*(?:yes|no|true|false)\b"""  # the rest of a question in a form, then its answer
+PAPERS = "|".join((
+    rf"{OWNER} (?:holds?|has|have|owns?|got|needs?|requires?) {GAP}(?:{PAPER}|sponsor)",
+    rf"\byou (?:hold|have|own) {GAP}{PAPER}",
+    rf"\b(?:owner['’]s|my) {GAP}{PAPER}",
+    rf"(?:{OWNER}(?: is| am| are|['’](?:s|m))|\byou(?: are|['’]re)) {GAP}(?:{STATUS}|{MAY_WORK}|(?:on|under) {GAP}{PAPER})",
+    rf"(?:{OWNER} |\byou |{START})(?:can|may) (?:legally )?work in\b[^.\n]{{0,80}}\b(?:{PAPER}|{STATUS}|sponsor)",
+    rf"(?:{OWNER} |\byou |{START}){NO_NEED} {GAP}(?:{PAPER}|sponsor)",
+    rf"\bno {GAP}sponsor(?:ship)? (?:is )?(?:needed|required|necessary)\b",
+    rf"\ban? {GAP}{PAPER} (?:meets|covers|satisfies|is enough|{NO_NEED})",
+    rf"\b(?:needs?|requires?) {GAP}sponsor(?:ship)?\b{ANSWER}",
+    rf"\b{MAY_WORK}{ANSWER}",
+    r"^[\s|>*-]*(?:visa(?: status)?|(?:work )?permit|work authori[sz]ation|authori[sz]ed in|citizenship|nationality)[^\w\n]*[:=|](?!\W*owner answers)[^\w\n]*\w",
+))
+
 
 def ask(url, body=None):
     data = None if body is None else json.dumps(body).encode()
@@ -260,8 +284,15 @@ def host_of(url):
     return host if parts.scheme in ("http", "https") and "@" not in parts.netloc and re.fullmatch(r"[a-z0-9._-]+", host) else None
 
 
+def names_papers(text):
+    """True when the text says which papers the owner holds, or if the owner needs a sponsor."""
+    text = re.sub(r"\bU\.S\.(?:A\.)?", "US", text).replace("_", " ")
+    joined = re.sub(r"(?<=[\w,])\n(?:> ?)?(?=[a-z])", " ", text)  # a sentence can go on in the next line
+    return any(re.search(PAPERS, t, re.I | re.M) for t in (text, joined))
+
+
 def private_data(files):
-    """Find contact details in files that Git tracks."""
+    """Find contact details, and words about the owner's papers, in files that Git tracks."""
     found = []
     for path in files:
         try:
@@ -269,6 +300,8 @@ def private_data(files):
         except (UnicodeDecodeError, FileNotFoundError, IsADirectoryError):
             continue
         found += [f"{path.name}: contains a {what}" for what, rule in SECRETS.items() if re.search(rule, text)]
+        if names_papers(text):
+            found.append(f"{path.name}: says something about the owner's papers or sponsorship")
     return found
 
 

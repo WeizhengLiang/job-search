@@ -1,6 +1,6 @@
 # Job search
 
-The one place for the owner's internship search: where to look, what was found, what fits, and what happened. This repo is private.
+The one place for the owner's internship search: where to look, what was found, what fits, and what happened.
 
 The goal is a job offer, first for Summer 2027.
 
@@ -87,6 +87,6 @@ Then open the sites under `by_hand` in `sources.toml`.
 ## Rules
 
 - The owner sends every application and every message.
-- Contact details, the transcript, letters and ID numbers never enter Git. `.gitignore` and `check` guard this rule.
+- Contact details, the transcript, letters, ID numbers and answers about permission to work or sponsorship never enter Git. `.gitignore` and `check` guard this rule. `check` knows common wordings only, so read your text too.
 - `scan` and `sheet` use only open addresses, give their own name, and stop when a site refuses them. They never read LinkedIn, Indeed, Handshake or a page behind a login.
 - Career facts live in `career-library`. The resume is built in `resume`. This repo links to both and copies neither, except `cv.md`, which `scripts/cv_from_resume.py` makes.
