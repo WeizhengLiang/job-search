@@ -397,7 +397,7 @@ def a_day(text):
 
 def a_time(text):
     import database
-    if is_day(text) or not database.is_time(text):
+    if not database.has_clock(text):
         raise argparse.ArgumentTypeError(f"{text!r} is no time such as 2027-01-31T21:30")
     return database.moment(text)
 

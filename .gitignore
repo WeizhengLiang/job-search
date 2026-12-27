@@ -17,6 +17,7 @@ skills.toml
 /jobs.jsonl
 /job-database.xlsx
 /priorities.toml
+/openings.json
 /material/
 /postings/
 __pycache__/

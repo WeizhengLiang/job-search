@@ -466,12 +466,28 @@ def sift(records, make):
 
 
 def github_list(answer, year, name="list"):
-    """Count the open jobs of a public list, and give those for this summer and the records without a usable form."""
+    """Count the open jobs of a public list, and give those for this summer and the records without a usable form.
+
+    A record is left out in silence only when it surely names a job that is over or for another season. Otherwise a list with a new
+    form would look like one whose jobs are all gone.
+    """
     if not isinstance(answer, list) or not answer:
         raise Unread("the answer holds no list of jobs")
 
+    def fault(j):
+        """Why nobody can say which job a record means, or if it is open."""
+        if not isinstance(j, dict):
+            return "it is no object"
+        odd = [k for k in ("company_name", "title", "url") if not string(j.get(k)).strip()]
+        odd += [k for k in ("active", "is_visible") if not isinstance(({"is_visible": True} | j).get(k), bool)]
+        return f"{j.get('company_name')!r}, {j.get('title')!r}: no usable {', '.join(odd)}" if odd else None
+
     def make(j):
-        terms = j.get("terms") or [j.get("season") or ""]
+        if why := fault(j):
+            raise ValueError(why)
+        terms = j.get("terms") or [j.get("season")]
+        if not isinstance(terms, list) or not all(string(t).strip() for t in terms):
+            raise ValueError(f"{j['company_name']!r}, {j['title']!r}: it names no season")
         if not any("summer" in t.lower() and season(t, year) for t in terms):
             return None
         return row(
@@ -485,7 +501,7 @@ def github_list(answer, year, name="list"):
             degrees=j.get("degrees"),
         )
 
-    live = [j for j in answer if not isinstance(j, dict) or j.get("active") and j.get("is_visible", True)]
+    live = [j for j in answer if fault(j) or j["active"] and j.get("is_visible", True)]
     return len(live), *sift(live, make)
 
 
@@ -783,6 +799,10 @@ def different(urls):
 
 def combine(old, new):
     """Put what a second row knows into the first one."""
+    if "said" in old:  # these are the words of all sources together, as in the row itself
+        more = new.get("said", new)
+        old["said"] = {k: value or more[k] for k, value in old["said"].items()}
+        old["said"]["posted"] = min((d for d in (old["said"]["posted"], more["posted"]) if d), default=None)
     if old.get("short") and new.get("board"):  # nobody chose the address behind a short link, so the company's own link is better
         old["url"], old["short"] = new["url"], False
     old["names"] |= new["names"]
@@ -1308,6 +1328,8 @@ class Reader:
 
         def postings(records):
             named = [j for j in records if not isinstance(j, dict) or j.get("title") and j.get("externalPath")]
+            if records and not named:
+                raise Unread("the answer holds no posting in a usable form")
             return each(
                 [j | {"id": j["externalPath"]} if isinstance(j, dict) else j for j in named],
                 lambda j: job(j["id"], j["title"], j.get("locationsText"), url + j["id"]),
@@ -1509,9 +1531,12 @@ class Reader:
             r["old" if r["text"] else "why"] = str(answer) if isinstance(answer, Unread) else f"{type(answer).__name__}: {answer}"
 
 
+SAID = ("title", "place", "pay", "posted", "closes")  # what a source can say about a job, and the company's own page too
+
+
 def settle(r, found, rules):
     """Take over what the company's own page says. Its title and its place count more than those of a list."""
-    said = r.setdefault("said", {k: r[k] for k in ("title", "place", "posted", "closes", "pay")})
+    said = r.setdefault("said", {k: r[k] for k in SAID})
     fields = ("title", "place", "url", "text", "posted", "closes", "pay")
     found = job("", **{k: found.get(k) for k in fields})  # an older version can have put an odd field in the cache
     title, place = found["title"], found["place"]
@@ -1628,6 +1653,7 @@ async def collect(root, config, reader, today):
     await asyncio.gather(*(reader.fill(r) for r in waiting if "said" in r and not r.get("closed")))  # each one that gave an answer
     unhide(rows, [(r, url) for r, url in zip(saved, links) if url], own)  # now the other rows have their last address
     for r in rows:
+        r.setdefault("said", {k: r[k] for k in SAID})  # the database compares the words of the source with those of an earlier run
         r["over"], r["pay"] = over(r, today), r["pay"] or pay(r["text"])
     parts = {"closed": [], "unfit": [], "open": []}
     for r in rows:

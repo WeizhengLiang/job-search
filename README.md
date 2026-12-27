@@ -69,7 +69,7 @@ To add a job by hand, put it in the list in `data/found.json`. `company`, `title
 
 ### The private database
 
-`sheet` shows the open jobs of today. The database also keeps what you decided, and the material of each application. It is a folder **outside this repo**, because this repo is public. Every command refuses a path in here. A private Git repo is a good place for it.
+`sheet` shows the open jobs of today. The database also keeps what you decided, and the material of each application. It is a folder **outside this repo**, because this repo is public. Every command refuses a path in here, and a link in the database that leads out of it. A private Git repo is a good place for it.
 
 ```sh
 export JOB_DATABASE=~/private/job-database           # or add --database PATH to each command
@@ -84,6 +84,7 @@ cp templates/priorities.toml "$JOB_DATABASE/"        # then write your own level
 | `postings/` | The text of each posting |
 | `priorities.toml` | Your levels, the best one first |
 | `material/` | One folder for each application. No command deletes or overwrites a file there |
+| `openings.json` | The roles of `openings/` that no run has found yet, with their status. It goes away when none is left |
 | `job-database.xlsx`, `README.md` | Views, made again by each `update` and `mark`. Git can ignore the workbook |
 
 An example with invented jobs:
@@ -109,16 +110,17 @@ $ python3 jobs.py show gameplay
 $ python3 jobs.py check --database                   # the database in JOB_DATABASE, or add its path
 ```
 
-- **What `update` changes.** For a known job only what the posting says: title, place, pay, link, dates, match, skills and rules. The status, the notes, the next step, the history and the material are yours.
-- **A job that left.** It stays in the file with `open` set to false. `new` and `interested` become `closed`, and get their status back when the job returns. A source that failed, also in part, closes no job.
-- **One job, one line.** A job keeps its line when its link or its source changes, with the rules of `sheet` for double jobs. In doubt it gets a new line.
-- **Statuses.** `new`, `interested`, `preparing`, `submitted`, `interview`, `offer`, `accepted`, `skipped`, `rejected`, `withdrawn` and `closed`. The first `update` takes them from `openings/`, where `found` becomes `interested`. Later runs do not read `openings/`.
-- **`mark`** takes the id, or a part of the company or the title when only one job has it. `--note` adds a remark, `--next` and `--on` set the next step and its day, and `--at` says when it happened. `skipped`, `rejected`, `withdrawn` and `closed` take the next step away.
+- **What `update` changes.** For a known job only what the posting says: title, place, pay, link, dates, match, skills and rules. The status, the notes, the next step, the history and the material are yours. When a page gives no text today, its earlier text stays, and what the source now says about the title, the place, the pay or the dates still counts.
+- **A job that left.** It stays in the file with `open` set to false. `new` and `interested` become `closed`, and get their status back when the job returns. A source that failed, also in part, or that answers in another form, closes no job.
+- **One job, one line.** A job keeps its line when its link or its source changes, with the rules of `sheet` for double jobs. In doubt it gets a new line, and so does a posting with another number behind an old link. When two lines turn out to be one job, your decision counts more than `new`.
+- **Statuses.** `new`, `interested`, `preparing`, `submitted`, `interview`, `offer`, `accepted`, `skipped`, `rejected`, `withdrawn` and `closed`. The first `update` takes them from `openings/`, where `found` becomes `interested`. Later runs do not read `openings/`. A role that the first run cannot find, for example because its board failed, waits in `openings.json` until a run shows it.
+- **`mark`** takes the id, or a part of the company or the title when only one job has it. `--note` adds a remark, `--next` and `--on` set the next step and its day, and `--at` says when it happened, as a day with a time. `skipped`, `rejected`, `withdrawn` and `closed` take the next step away.
 - **`preparing`** makes the folder with `posting.txt`, `answers.md`, `summary.md` and `interview.md`. **`submitted`** needs the time in `--at`, the posting, a PDF with the word resume or CV in its name, and your own words in the three pages. Otherwise it names what is missing and changes nothing.
+- **`check`** finds broken lines, double ids, unknown statuses, dates that are not dates, also in the history, and files that are missing in `material/`. For `preparing` it wants the posting and the three pages, and later also the resume and your words.
 - **Priority.** The first level of `priorities.toml` that fits a job counts. A job with a word of the part `last`, or without a level, comes last. A changed file ranks every job again at the next `update`.
-- **Remote** is `yes` when the posting says that the work itself can be done remotely, `hybrid`, or `no`. A single remote day is `no`.
+- **Remote** is `yes` when the posting says that the work itself can be done remotely, `hybrid`, or `no`. A single remote day, also one that comes each week, is `no`, and two days or more are `hybrid`. Virtual reality is no remote work.
 - **The workbook.** *Best* holds the open jobs to decide about, *Next* what has a date, *Progress* every job from `preparing` on. *New* and *All* are the tables of `sheet`.
-- **An application made by hand.** Put its folder with an `application.toml` in `material/`. The next `update` connects it once to the job with the same link. Its status, next step, follow-up day and history go to the line, and the other fields to the part `application`.
+- **An application made by hand.** Put its folder with an `application.toml` in `material/`. The next `update` connects it once to the job with the same link. Its status, next step, follow-up day and history go to the line, and the other fields to the part `application`. A field in a wrong form, such as a pay that is no text, is named and takes nothing in.
 
 ### The big US studios
 

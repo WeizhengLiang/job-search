@@ -34,6 +34,7 @@ Facts that cost time to learn. Add a line with a date when a search teaches some
 - The vanshb03 list hides every address behind go.vansh.nyc. About 1,000 of its links fit and take about ten minutes, so `sheet` reads the newest ones first. (2026-12-27)
 - A list or a board can say "Austin" or "2 Locations" where the company's own page names China or Canada, or another summer. Believe the company's page. (2026-12-27)
 - Postings hide remote work in many wordings: "from one of our hubs or remotely in the US" is remote, "a hybrid work model of 3 days in the office" and "onsite Tuesday to Thursday, remotely on Monday and Friday" are hybrid. The rule in `database.py` was compared with 2,842 real postings of 44 boards. (2026-12-27)
+- Every record of the two GitHub lists says `active`, `is_visible` and a season. All 24,634 did on 2026-12-27. So a record without them means that the list has a new form, and not that its jobs are gone.
 - A company can have several open jobs with one title in one city. TikTok had nine in San Jose. Only the number in the address tells them apart. (2026-12-27)
 
 ## Applying

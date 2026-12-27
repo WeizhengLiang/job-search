@@ -50,6 +50,35 @@ class Remote(unittest.TestCase):
             "The team is in Austin but may consider remote work.",
             "You work at our headquarters or Boston Remote.",
             "We offer options for remote and on-site work.",
+            "You work remotely every day.",
+            "Interns work remotely, Monday through Friday.",
+            "This is a fully remote internship, and the team meets once a week.",
+            "This is a remote role with a demo every Friday.",
+            "Every Friday we meet virtually, because this is a fully remote internship.",
+        )
+
+    def test_a_virtual_internship_and_virtual_reality(self):
+        self.check(
+            "yes",
+            "This is a virtual summer internship.",
+            "This is a virtual, paid internship.",
+            "This is a virtual software engineering internship.",
+            "This internship will be virtual.",
+            "This internship is virtual and runs for ten weeks.",
+            "This internship is virtual, and you build virtual reality games.",
+            "This virtual program runs for ten weeks.",
+        )
+        self.check(
+            "no",
+            "This is a virtual reality internship.",
+            "This is a virtual-reality internship.",
+            "This is a paid virtual reality game design internship.",
+            "This is a virtual production internship.",
+            "This is a virtual environment design role.",
+            "This internship is virtual reality focused.",
+            "This role is virtual and augmented reality work.",
+            "Your work will be virtual worlds for museums.",
+            "Our studio is open Monday to Friday, and you build virtual reality games in the office.",
         )
 
     def test_the_title_or_the_place_says_it(self):
@@ -102,6 +131,31 @@ class Remote(unittest.TestCase):
             self.check("no", "Text", title=title)
             self.check("text not read", None, title=title)
 
+    def test_a_single_day_that_comes_again_is_no_remote_work(self):
+        self.check(
+            "no",
+            "You can work remotely once a week.",
+            "You may work remotely every Friday.",
+            "You can work from home once per week.",
+            "You can work remotely only once a week.",
+            "Interns may work from home each Wednesday.",
+            "You can work remotely every other Friday.",
+            "You can work remotely one day each week.",
+            "You can work remotely once a month.",
+            "You can work remotely up to 10 days per year.",
+            "You can work remotely two days per month.",
+            "Remote work is possible once a week.",
+            "Remote work is allowed on Fridays.",
+            "Remote work is available one day a week.",
+            "Every Friday you can work remotely.",
+            "On Fridays, you may work from home.",
+            "Once a week, interns can work from home.",
+            "One day per week you can work remotely.",
+            "You work in our office, and once a week you may work remotely.",
+            "You work in the office five days a week, and remote work is possible once a week.",
+            "The internship starts with two days of virtual onboarding.",
+        )
+
     def test_hybrid_is_its_own_value(self):
         self.check(
             "hybrid",
@@ -125,6 +179,12 @@ class Remote(unittest.TestCase):
             "This role is hybrid - Austin, TX",
             "The role combines office-based and remote work.",
             "This role is onsite three days per week in a hybrid mode.",
+            "You can work remotely twice a week.",
+            "You can work remotely a few days a week.",
+            "You can work remotely two or three days per week.",
+            "You can work remotely on Mondays and Fridays.",
+            "You may work from home every Tuesday and Thursday.",
+            "Twice a week you can work from home.",
         )
 
 
@@ -203,6 +263,20 @@ class Place(unittest.TestCase):
                         with mock.patch.dict(os.environ, JOB_DATABASE=str(path)), self.assertRaisesRegex(SystemExit, "public"):
                             jobs.main(command)
             self.assertFalse((jobs.ROOT / "database").exists())
+
+    def test_a_folder_of_the_database_that_leads_away(self):
+        with tempfile.TemporaryDirectory() as folder:
+            place, away = Path(folder) / "database", Path(folder) / "away"
+            place.mkdir()
+            away.mkdir()
+            for name in ("material", "postings"):
+                for target, words in ((jobs.ROOT, "public"), (jobs.ROOT / "templates", "public"), (away, "outside the database")):
+                    (place / name).symlink_to(target)
+                    for command in self.COMMANDS:
+                        with self.subTest(name, target=target, command=command), self.assertRaisesRegex(SystemExit, words):
+                            jobs.main([*command, "--database", str(place)])
+                    (place / name).unlink()
+            self.assertEqual((os.listdir(place), os.listdir(away)), ([], []))
 
     def test_without_a_path(self):
         with mock.patch.dict(os.environ, JOB_DATABASE=""):
@@ -308,6 +382,15 @@ class Base(unittest.TestCase):
         self.site.answers[LIST.format("two/dev")] = self.site.answers[LIST.format("two/dev")][:1] + [
             listed(n, *j[:3], **(j[3] if len(j) > 3 else {})) for n, j in enumerate(items, 50)
         ]
+
+    def hand(self, **job):
+        """Make this the only job that a person found."""
+        (self.root / "data").mkdir(exist_ok=True)
+        (self.root / "data/found.json").write_text(json.dumps([job] if job else []), encoding="utf-8")
+
+    def opening(self, name, url, status, role="x", place="Nowhere", company="Acme"):
+        text = f'company = "{company}"\nrole = "{role}"\nplace = "{place}"\nurl = "{url}"\nstatus = "{status}"\n'
+        (self.root / f"openings/{name}.toml").write_text(text)
 
     def priorities(self, text):
         self.folder.mkdir(exist_ok=True)
@@ -567,10 +650,7 @@ class Update(Base):
             self.assertTrue(place == job["material"] or place in notes)
 
     def test_the_first_run_takes_the_status_of_the_openings(self):
-        def opening(name, url, status):
-            text = f'company = "Acme"\nrole = "x"\nplace = "Nowhere"\nurl = "{url}"\nstatus = "{status}"\n'
-            (self.root / f"openings/{name}.toml").write_text(text)
-
+        opening = self.opening
         opening("a", "https://boards.greenhouse.io/acme/jobs/1", "preparing")
         opening("b", "https://boards.greenhouse.io/acme/jobs/2", "skip")
         opening("c", "https://boards.greenhouse.io/beta/jobs/5", "found")
@@ -587,6 +667,247 @@ class Update(Base):
         opening("e", "https://gamma.example/jobs/7", "applied")
         self.update(1)
         self.assertEqual({j["title"]: j["status"] for j in self.lines()}, states)
+
+    def test_the_openings_of_a_board_that_failed_in_the_first_run(self):
+        good, page = self.site.answers[self.ACME], "https://boards.greenhouse.io/acme/jobs/"
+        self.site.answers[self.ACME] = OSError("cable")
+        self.opening("a", page + "1", "applied")
+        self.opening("b", "https://acme.example/careers", "skip", role="Gameplay Intern", place="Austin, TX")
+        self.opening("c", page + "3", "found")
+        _, printed = self.update()
+        self.assertRegex(printed, r"openings/.*: a; b; c\b")
+        self.assertEqual({j["company"] for j in self.lines()}, {"Beta", "Gamma"})
+        before = self.files()
+        self.update(1)
+        self.assertEqual({k for k, v in self.files().items() if before.get(k) != v} - {"job-database.xlsx"}, set(), "they still wait")
+        shutil.rmtree(self.root / "openings")  # only the first run reads this folder
+        (self.root / "openings").mkdir()
+        self.site.answers[self.ACME] = good
+        _, printed = self.update(2)
+        self.assertRegex(printed, r"openings/.*: Acme, Game")
+        game, play = self.job("Game Engineer Intern"), self.job("Gameplay Intern")
+        self.assertEqual((game["status"], play["status"]), ("submitted", "skipped"))
+        self.assertEqual(game["history"][-1]["note"], 'openings/ says "applied"')
+        self.assertTrue((self.folder / game["material"] / "posting.txt").exists())
+        good["jobs"] += board((3, "Unity Intern", "Austin, TX", "2026-12-28", "Third"))["jobs"]
+        self.mark("Gameplay", "interested")
+        self.update(3)
+        self.assertEqual((self.job("Unity Intern")["status"], self.job("Gameplay Intern")["status"]), ("interested", "interested"))
+        self.assertFalse((self.folder / "openings.json").exists(), "nothing waits any more")
+
+    def test_an_opening_that_waits_changes_no_decision_of_the_owner(self):
+        short = "https://go.vansh.nyc/a"
+        self.two((short, "Tools Helper Intern", (2026, 12, 12), {"company": "Delta", "locations": ["Boston, MA"]}))
+        self.site.answers[short] = 400
+        self.opening("a", "https://boards.greenhouse.io/delta/jobs/7", "applied", company="Delta")
+        self.update()
+        self.mark("Helper", "withdrawn", "--note", "Mine")
+        self.site.answers[short] = "https://boards.greenhouse.io/delta/jobs/7"
+        shutil.rmtree(self.root / "data/cache")
+        self.update(1)
+        job = self.job("Tools Helper Intern")
+        self.assertEqual((job["status"], job["history"][-1]["note"]), ("withdrawn", "Mine"))
+
+    def test_after_a_whole_run_only_the_address_of_an_opening_counts(self):
+        self.opening("a", "https://acme.example/careers", "applied", role="Unity Intern", place="Austin, TX")
+        self.opening("b", "https://boards.greenhouse.io/acme/jobs/4", "skip", role="Unreal Intern", place="Austin, TX")
+        self.update()
+        self.site.answers[self.ACME]["jobs"] += board(
+            (3, "Unity Intern", "Austin, TX", "2026-12-28", "Third"), (4, "Unreal Intern", "Austin, TX", "2026-12-28", "Fourth")
+        )["jobs"]
+        self.update(1)
+        self.assertEqual((self.job("Unity Intern")["status"], self.job("Unreal Intern")["status"]), ("new", "skipped"))
+
+    def test_a_broken_file_of_waiting_openings_stops_the_run_before_it_starts(self):
+        self.update()
+        for text in ("{", "[]", '{"a": 5}', '{"a": {"url": "https://x.example", "status": 5}}', '{"a": {"status": "applied"}}'):
+            (self.folder / "openings.json").write_text(text)
+            self.site.asked = []
+            with self.subTest(text):
+                with self.assertRaisesRegex(SystemExit, r"openings\.json"):
+                    self.update()
+                self.assertEqual(self.site.asked, [])
+                self.assertRegex(self.main("check")[1], r"^openings\.json")
+
+    def joined(self, *marks):
+        """Two lines, of a short link and of the posting behind it. Give each command its line, then let a run find out that they are one."""
+        short = "https://go.vansh.nyc/a"
+        self.two((short, "Tools Intern", (2026, 12, 12), {"company": "Beta LLC", "locations": ["Boston, MA"]}))
+        self.site.answers[short] = 400
+        self.update()
+        ids = {j["company"]: j["id"] for j in self.lines()}
+        for company, *command in marks:
+            self.mark(ids[company], *command)
+        self.site.answers[short] = "https://boards.greenhouse.io/beta/jobs/5"
+        shutil.rmtree(self.root / "data/cache")
+        self.update(1)
+        return self.job("Tools Intern")
+
+    def test_a_decision_counts_more_than_an_untouched_line_of_the_same_job(self):
+        for marks, want in (
+            ([("Beta LLC", "closed", "--note", "Not for me")], "closed"),
+            ([("Beta", "closed", "--note", "Not for me")], "closed"),
+            ([("Beta LLC", "interested")], "interested"),
+            ([("Beta LLC", "interested"), ("Beta", "closed")], "closed"),
+            ([("Beta LLC", "closed"), ("Beta", "preparing")], "preparing"),
+            ([("Beta LLC", "skipped"), ("Beta LLC", "new")], "new"),
+            ([], "new"),
+        ):
+            with self.subTest(marks):
+                job = self.joined(*marks)
+                self.assertEqual((job["status"], job["open"]), (want, True))
+                notes = [m[3] for m in marks if len(m) > 3]
+                self.assertEqual([h["note"] for h in job["history"] if h.get("note") in notes], notes)
+                before = self.file()
+                self.update(1)
+                self.assertEqual(self.file(), before)
+            shutil.rmtree(self.folder)
+            shutil.rmtree(self.root / "data/cache")
+
+    def test_a_line_that_update_closed_gives_its_decision_to_the_same_job(self):
+        short, there = "https://go.vansh.nyc/a", self.site.answers[LIST.format("two/dev")]
+        self.two((short, "Tools Intern", (2026, 12, 12), {"company": "Beta LLC", "locations": ["Boston, MA"]}))
+        both, self.site.answers[short] = self.site.answers[LIST.format("two/dev")], 400
+        for company, status, want in (("Beta LLC", "interested", "interested"), ("Beta LLC", None, "new"), ("Beta", "closed", "closed")):
+            with self.subTest(company, status=status):
+                self.site.answers |= {LIST.format("two/dev"): both, short: 400}
+                self.update()
+                if status:
+                    self.mark(next(j["id"] for j in self.lines() if j["company"] == company), status)
+                self.site.answers[LIST.format("two/dev")] = there
+                self.update(1)
+                self.assertEqual(next(j["status"] for j in self.lines() if j["company"] == "Beta LLC"), "closed")
+                self.site.answers |= {LIST.format("two/dev"): both, short: "https://boards.greenhouse.io/beta/jobs/5"}
+                shutil.rmtree(self.root / "data/cache")
+                self.update(2)
+                job = self.job("Tools Intern")
+                self.assertEqual((job["status"], job["open"]), (want, True))
+                before = self.file()
+                self.update(2)
+                self.assertEqual(self.file(), before)
+            shutil.rmtree(self.folder)
+            shutil.rmtree(self.root / "data/cache")
+
+    def test_a_short_link_that_leads_to_another_posting(self):
+        short, page = "https://go.vansh.nyc/a", "https://boards.greenhouse.io/acme/jobs/"
+        self.two((short, "Gameplay Intern", (2026, 12, 22)))
+        self.site.answers[short] = page + "2"
+        self.update()
+        self.assertEqual(len(self.lines()), 4)
+        self.mark("Gameplay", "skipped")
+        old = self.job("Gameplay Intern")
+        self.site.answers[self.ACME]["jobs"] += board((3, "Unity Intern", "Austin, TX", "2026-12-28", "Third"))["jobs"]
+        self.site.answers[short] = page + "3"
+        shutil.rmtree(self.root / "data/cache")
+        _, printed = self.update(1)
+        self.assertRegex(printed, "New: 1 job\\b")
+        now, other = self.job("Gameplay Intern"), self.job("Unity Intern")
+        self.assertEqual((now["id"], now["status"], other["status"]), (old["id"], "skipped", "new"))
+        numbers = [[n for n in j["names"] if isinstance(n, list)] for j in (now, other)]
+        self.assertEqual(numbers, [[["greenhouse", "2"]], [["greenhouse", "3"]]])
+        before = self.file()
+        self.update(1)
+        self.assertEqual(self.file(), before, "the link belongs to one line only, so nothing joins them later")
+
+    def test_an_address_that_shows_a_posting_with_another_number(self):
+        page = "https://acme.example/careers/tools"
+        self.site.answers[self.ACME]["jobs"][1]["absolute_url"] = page
+        self.update()
+        self.mark("Gameplay", "skipped")
+        self.site.answers[self.ACME]["jobs"][1] |= {"id": 9, "title": "Gameplay Intern"}
+        for day in (1, 2):
+            self.update(day)
+            jobs_there = {str([n for n in j["names"] if isinstance(n, list)]): j for j in self.lines() if j["title"] == "Gameplay Intern"}
+            old, new = jobs_there["[['greenhouse', '2']]"], jobs_there["[['greenhouse', '9']]"]
+            self.assertEqual((old["status"], old["open"], new["status"], new["open"]), ("skipped", False, "new", True))
+            self.assertEqual(
+                (page.removeprefix("https://") + "?#" in old["names"], page.removeprefix("https://") + "?#" in new["names"]), (False, True)
+            )
+
+    def test_a_short_link_with_a_new_posting_while_the_old_board_fails(self):
+        short, page = "https://go.vansh.nyc/a", "https://boards.greenhouse.io/"
+        self.two((short, "Tools Intern", (2026, 12, 22), {"company": "Beta", "locations": ["Boston, MA"]}))
+        self.site.answers[short] = page + "beta/jobs/5"
+        self.update()
+        self.mark("Tools", "skipped")
+        self.site.answers[self.BETA]["jobs"] += board((6, "Tools Intern", "Boston, MA", "2026-12-28", "Six"))["jobs"]
+        self.site.answers |= {short: page + "beta/jobs/6", LIST.format("one/dev"): OSError("cable")}
+        shutil.rmtree(self.root / "data/cache")
+        self.update(1)
+        tools = {
+            tuple(n for j_n in j["names"] if isinstance(j_n, list) for n in j_n): j["status"]
+            for j in self.lines()
+            if j["company"] == "Beta"
+        }
+        self.assertEqual(tools, {("greenhouse", "5"): "skipped", ("greenhouse", "6"): "new"})
+
+    def test_what_a_source_says_now_counts_when_the_text_is_gone(self):
+        job = dict(company="Hand Studio", title="Unity Intern", place="Austin, TX", url="https://hand.example/1", posted="2026-12-20")
+        self.hand(**job, pay="$30 per hour", closes="2027-01-20", text="Example engine, samplescript, mockbase. Apply by January 15, 2027.")
+        self.update()
+        old = self.job("Unity Intern")
+        self.assertEqual((old["match"], old["closes"]), (0.88, "2027-01-15"))
+        self.site.answers["https://hand.example/1"] = 403
+        self.hand(**job, pay="$30 per hour", closes="2027-01-20")
+        self.update(1)
+        self.assertEqual(self.job("Unity Intern"), old, "the person changed nothing else")
+        self.hand(
+            **job | {"title": "Unity Tools Intern", "place": "Boston, MA", "posted": "2026-12-24"}, pay="$41 per hour", closes="2027-02-01"
+        )
+        self.update(1)
+        now = self.job("Unity Tools Intern")
+        self.assertEqual(
+            [now[k] for k in ("id", "place", "pay", "posted", "closes", "match")],
+            [old["id"], "Boston, MA", "$41 per hour", "2026-12-24", "2027-02-01", 0.88],
+        )
+        self.assertIn("samplescript", self.main("show", now["id"])[1])
+        self.hand(**{k: v for k, v in job.items() if k != "posted"} | {"title": "Unity Tools Intern", "place": "Boston, MA"})
+        self.update(1)
+        self.assertEqual(self.job("Unity Tools Intern"), now, "what nobody says any more stays as it was")
+
+    def test_a_list_that_changes_a_job_whose_page_is_silent(self):
+        page = "https://gamma.example/jobs/7"
+        data = {"@type": "JobPosting", "title": "Platform Tools Intern", "description": "Pay is $50 per hour."}
+        self.site.answers[page] = f'<script type="application/ld+json">{json.dumps(data)}</script>'
+        self.update()
+        self.site.answers[page] = 403
+        self.site.answers[LIST.format("two/dev")][0]["locations"] = ["Denver, CO"]
+        shutil.rmtree(self.root / "data/cache")
+        self.update(1)
+        job = self.job("Platform Tools Intern")
+        self.assertEqual(
+            (job["place"], job["pay"]), ("Denver, CO", "$50 per hour"), "the list has a new place, but the title that it had before"
+        )
+        before = self.file()
+        self.update(1)
+        self.assertEqual(self.file(), before)
+
+    def test_the_words_of_a_board_that_fails_stay(self):
+        self.two(
+            ("https://boards.greenhouse.io/acme/jobs/2", "Summer Intern for Gameplay (2027)", (2026, 12, 23), {"locations": ["Texas"]})
+        )
+        self.update()
+        old = self.job("Gameplay Intern")
+        self.site.answers[self.ACME] = OSError("cable")
+        shutil.rmtree(self.root / "data/cache")
+        self.update(1)
+        self.assertEqual(self.job("Gameplay Intern"), old)
+
+    def test_a_list_in_another_form_closes_no_job(self):
+        self.update()
+        self.mark("Platform", "interested")
+        for answer in ([{}], [{"active": True}], [{"active": False}], [{"state": "open", "url": "https://gamma.example/jobs/7"}]):
+            with self.subTest(answer):
+                self.site.answers[LIST.format("two/dev")] = answer
+                code, printed = self.update(1)
+                self.assertEqual(code, 1)
+                self.assertRegex(printed, "FAILED Two list")
+                self.assertRegex(printed, "Closed: 0 jobs")
+                self.assertEqual((self.job("Platform Intern")["open"], self.job("Platform Intern")["status"]), (True, "interested"))
+        self.site.answers[LIST.format("two/dev")] = [
+            listed(2, "https://gamma.example/jobs/7", "Platform Intern", (2026, 12, 24), active=False)
+        ]
+        self.assertRegex(self.update(1)[1], "Closed: 1 job\\b")
 
     def test_a_text_that_this_run_cannot_read_stays(self):
         page = "https://gamma.example/jobs/7"
@@ -762,6 +1083,43 @@ class Application(Base):
                 self.assertEqual((code, self.file()), (1, before))
                 self.assertRegex(printed, r"NOT TAKEN IN material/by-hand/application\.toml: .+")
 
+    def test_a_field_of_a_new_job_that_the_database_cannot_hold(self):
+        other = self.TEXT.replace("acme/jobs/2", "acme/jobs/77")
+        self.update()
+        before = self.file()
+        for old, new, words in (
+            ('pay = "$30 per hour"', "pay = 30", "pay"),
+            ('place = "Austin, TX"', 'place = ["Austin, TX"]', "place"),
+            ("closes = 2027-01-31", 'closes = "soon"', "soon"),
+            ("closes = 2027-01-31", "closes = 5", "5"),
+            ("closes = 2027-01-31", "closes = 0001-01-31", "closes"),
+            ("submitted = 2026-12-26T21:15:00-08:00", "submitted = 5", "5"),
+            ("submitted = 2026-12-26T21:15:00-08:00", "submitted = 0001-01-01T00:00:00", ""),
+        ):
+            for text in (other, self.TEXT):
+                with self.subTest(new, known=text is self.TEXT):
+                    self.assertIn(old, text)
+                    self.put(text.replace(old, new))
+                    code, printed = self.update()
+                    self.assertEqual((code, self.file()), (1, before))
+                    self.assertRegex(printed, rf"NOT TAKEN IN material/by-hand/application\.toml: .*{words}")
+        self.put(other.replace("closes = 2027-01-31", "closes = 2027-01-31T23:59:00-08:00").replace('pay = "$30 per hour"', 'pay = ""'))
+        self.assertEqual(self.update()[0], 0)
+        job = next(j for j in self.lines() if j["material"])
+        self.assertEqual((job["closes"], job["pay"]), ("2027-01-31", None))
+        self.assertEqual(self.update()[0], 0, "the next run can read what this one wrote")
+
+    def test_a_folder_that_leads_away(self):
+        self.update()
+        before, away = self.file(), self.folder.parent / "away"
+        away.mkdir()
+        (away / "application.toml").write_text(self.TEXT, encoding="utf-8")
+        (self.folder / "material").mkdir()
+        (self.folder / "material/by-hand").symlink_to(away)
+        code, printed = self.update()
+        self.assertEqual((code, self.file()), (1, before))
+        self.assertRegex(printed, "NOT TAKEN IN .*outside the database")
+
     def test_a_job_with_another_folder(self):
         self.update()
         self.mark("Gameplay", "preparing")
@@ -815,6 +1173,28 @@ class Mark(Base):
                 self.mark("Gameplay", status)
                 self.assertEqual(self.job("Gameplay Intern")["status"], status)
 
+    NO_TIMES = (
+        "noon",
+        "2027-01-02",
+        "20270106",
+        "2027-W01-1",
+        "2027-01-06T",
+        "2027-01-06T21",
+        "20270106T2130",
+        "2027-W01-1T21:30",
+        "0001-01-01T00:00",
+        "9999-12-31T23:59",
+    )
+
+    def test_a_time_needs_its_hour_and_minute(self):
+        for given, want in (
+            ("2027-01-06T21:30+01:00", "2027-01-06T21:30:00+01:00"),
+            ("2027-01-06 21:30Z", "2027-01-06T21:30:00+00:00"),
+            ("2027-01-06T21:30:15-0800", "2027-01-06T21:30:15-08:00"),
+        ):
+            self.assertEqual(jobs.a_time(given), want)
+        self.assertRegex(jobs.a_time("2027-01-06T21:30"), r"^2027-01-06T21:30:00[+-]\d\d:\d\d$")
+
     def test_a_wrong_command_changes_nothing(self):
         before = self.files()
         for command, words in (
@@ -830,7 +1210,7 @@ class Mark(Base):
                 code, printed = self.main("mark", *command)
                 self.assertEqual(code, 1)
                 self.assertRegex(printed.replace("\n", " "), words)
-        for more in (("--on", "soon", "--next", "x"), ("--on", "2027-02-30", "--next", "x"), ("--at", "noon"), ("--at", "2027-01-02")):
+        for more in (("--on", "soon", "--next", "x"), ("--on", "2027-02-30", "--next", "x"), *(("--at", at) for at in self.NO_TIMES)):
             with self.subTest(more), self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 self.main("mark", "Gameplay", "interested", *more)
         self.assertEqual(self.files(), before)
@@ -1043,6 +1423,14 @@ class Check(Base):
             ({"submitted": "soon"}, "submitted"),
             ({"history": [{"at": "soon", "status": "interested"}]}, "history"),
             ({"history": [{"at": "2027-01-02", "status": "maybe"}]}, "maybe"),
+            ({"history": [{"at": "20270102", "status": "interested"}]}, "history"),
+            ({"history": [{"at": "2027-01-02", "status": "interested", "next": "x", "next_on": "2027-02-30"}]}, "history.*2027-02-30"),
+            ({"history": [{"at": "2027-01-02", "status": "interested", "next": "x", "next_on": 5}]}, "history.*5"),
+            ({"submitted": "2027-W01-1"}, "submitted"),
+            ({"material": "../away"}, "material"),
+            ({"material": "/etc"}, "material"),
+            ({"material": "material"}, "material"),
+            ({"material": "material/../../away"}, "material"),
             ({"id": self.job("Tools Intern")["id"]}, "2 times"),
         ):
             with self.subTest(more):
@@ -1056,6 +1444,37 @@ class Check(Base):
         self.change(status="submitted")
         self.assertRegex(self.main("check")[1], "PDF of the resume")
 
+    def test_a_file_that_is_missing_while_the_owner_prepares(self):
+        self.mark("Gameplay", "preparing")
+        place = self.folder / self.job("Gameplay Intern")["material"]
+        for name in ("posting.txt", "answers.md", "summary.md", "interview.md"):
+            with self.subTest(name):
+                kept = (place / name).read_bytes()
+                (place / name).unlink()
+                code, printed = self.main("check")
+                self.assertEqual((code, printed.count("\n")), (1, 1))
+                self.assertIn(name, printed)
+                self.assertNotRegex(printed, "resume|template")
+                (place / name).write_bytes(kept)
+        self.assertEqual(self.main("check"), (0, "OK: 4 jobs\n"))
+        for path in place.iterdir():
+            path.unlink()
+        self.assertRegex(self.main("check")[1], r"posting\.txt.*answers\.md.*summary\.md.*interview\.md")
+
+    def test_material_that_leads_away_stops_every_command(self):
+        self.mark("Gameplay", "preparing")
+        away = self.folder.parent / "away"
+        away.mkdir()
+        (self.folder / "material/link").symlink_to(away)
+        self.change(material="material/link")
+        before = self.file()
+        for command in (("mark", "Gameplay", "preparing"), ("show", "Gameplay")):
+            with self.subTest(command), self.assertRaisesRegex(SystemExit, "outside the database"):
+                self.main(*command)
+        with self.assertRaisesRegex(SystemExit, "outside the database"):
+            self.update()
+        self.assertEqual((os.listdir(away), self.file()), ([], before))
+
     def test_a_broken_file_stops_every_command_and_stays(self):
         good = self.file()
         odd = ({"names": 5}, {"history": ["x"]}, {"history": None}, {"open": "yes"}, {"title": None}, {"match": "high"}, {"material": 5})
@@ -1065,6 +1484,10 @@ class Check(Base):
             good + good,
             good + "[]\n",
             good + '{"id": "../x"}\n',
+            good + '{"id": null}\n',
+            good + '{"id": ""}\n',
+            good + '{"id": 5}\n',
+            good + '{"company": "Acme"}\n',
             "<<<<<<< HEAD\n" + good,
             *(good + x for x in lines),
         ):
@@ -1120,6 +1543,34 @@ class Whole(Base):
         self.assertGreater(stop, 2)
         self.assertEqual(len(self.lines()), 5)
         self.assertIn("New words", self.main("show", "Gameplay")[1])
+
+    def test_a_run_that_stops_loses_no_status_of_the_openings(self):
+        good, replace = self.site.answers[self.ACME], os.replace
+        self.opening("a", "https://boards.greenhouse.io/acme/jobs/1", "applied")
+        self.opening("b", "https://boards.greenhouse.io/beta/jobs/5", "skip")
+        for day in (0, 1):  # the board of the first opening fails on day 0 and is back on day 1
+            for stop in range(12):
+                with self.subTest(day=day, stop=stop):
+                    left = [stop]
+
+                    def broken(old, new):
+                        left[0] -= 1
+                        if left[0] < 0:
+                            raise KeyboardInterrupt
+                        replace(old, new)
+
+                    self.site.answers[self.ACME] = OSError("cable")
+                    if day:
+                        self.update()
+                        self.site.answers[self.ACME] = good
+                    with mock.patch.object(os, "replace", broken), contextlib.suppress(KeyboardInterrupt):
+                        self.update(day)
+                    self.site.answers[self.ACME] = good
+                    self.update(1)
+                    states = {j["title"]: j["status"] for j in self.lines()}
+                    self.assertEqual((states["Game Engineer Intern"], states["Tools Intern"]), ("submitted", "skipped"))
+                shutil.rmtree(self.folder)
+                shutil.rmtree(self.root / "data/cache")
 
     def test_a_disk_that_is_full(self):
         self.update()

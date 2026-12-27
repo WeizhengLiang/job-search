@@ -6,6 +6,7 @@
     postings/<id>.txt     the text of each posting, so that a new text changes one small file
     priorities.toml       the levels that the owner writes. templates/priorities.toml shows the form
     material/<folder>/    the material of one application. No command deletes or overwrites a file there
+    openings.json         the jobs of openings/ that no run has found yet, with their status. It goes away when it is empty
     job-database.xlsx, README.md    made again from the rest by each `update` and `mark`
 
 `update` writes only what a posting says. The status, the notes, the next step and the material belong to the owner.
@@ -16,7 +17,7 @@ from collections import Counter
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from itertools import count
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
 import jobs, sheet
@@ -25,10 +26,10 @@ STATUSES = "new interested preparing submitted interview offer accepted skipped 
 UNDECIDED = ("new", "interested")  # `update` closes these when the job leaves, and "Best" shows them
 APPLIED = ("preparing", "submitted", "interview", "offer", "accepted", "rejected", "withdrawn")  # these have a folder in material/
 ENDED = ("skipped", "rejected", "withdrawn", "closed")
-# When two lines turn out to be one job, the status that comes last here wins
-WEIGHT = "closed new interested skipped preparing submitted interview withdrawn rejected offer accepted".split()
+# When two lines turn out to be one job, a decision of the owner wins, and of two decisions the one that comes last here
+WEIGHT = "new interested closed skipped preparing submitted interview withdrawn rejected offer accepted".split()
 OPENINGS = {"found": "interested", "applied": "submitted", "skip": "skipped"}  # the words of openings/ that have another name here
-FILE = "jobs.jsonl"
+FILE, WAITING = "jobs.jsonl", "openings.json"
 BLANK = {
     "id": None,  # made once from the company, the title and the link. It never changes
     "status": None,
@@ -51,11 +52,12 @@ BLANK = {
     "url": "",
     "sources": [],
     "names": [],  # every address and number that showed this job, so that it stays one line
+    "said": {},  # the words of a list where the company's own page says something else, so that a run can see when the list changes
     "next": None,
     "next_on": None,
     "submitted": None,
     "material": None,
-    "history": [],  # one entry for each change: at, status, and maybe note, next, next_on
+    "history": [],  # one entry for each change: at, status, and maybe note, next, next_on. With `was`, `update` made it and not the owner
 }
 
 
@@ -72,13 +74,24 @@ def folder_of(given):
     if not given:
         sys.exit("Where is the database? Add --database PATH, or set the variable JOB_DATABASE.")
     folder = Path(given).expanduser().resolve()
-    for place in (folder, *folder.parents):
-        copy_of_repo = (place / "jobs.py").exists() and (place / "sources.toml").exists()
-        if copy_of_repo or place.exists() and place.samefile(jobs.ROOT):
-            sys.exit(f"{folder} is inside this repo, and this repo is public. Choose a folder outside it.")
+    for part in (folder, folder / "material", folder / "postings"):
+        place = part.resolve()  # a link in the database can lead into this repo too
+        for above in (place, *place.parents):
+            copy_of_repo = (above / "jobs.py").exists() and (above / "sources.toml").exists()
+            if copy_of_repo or above.exists() and above.samefile(jobs.ROOT):
+                sys.exit(f"{place} is inside this repo, and this repo is public. Choose a folder outside it.")
+        if not place.is_relative_to(folder):
+            sys.exit(f"{part} leads to {place}, outside the database. Keep the folder itself there.")
     if folder.exists() and not folder.is_dir():
         sys.exit(f"{folder} is a file. The database is a folder.")
     return folder
+
+
+def leads_away(folder, place):
+    """True when the folder of an application, such as material/2027-01-04-acme, is not really inside material/ of the database."""
+    parts, home = PurePosixPath(place).parts, (folder / "material").resolve()
+    inside = len(parts) > 1 and parts[0] == "material" and ".." not in parts
+    return not (inside and home.is_relative_to(folder.resolve()) and (folder / place).resolve().is_relative_to(home))
 
 
 def put(path, content):
@@ -132,12 +145,15 @@ def read_lines(folder):
         except ValueError as error:
             bad.append(f"{FILE}, line {n}: not JSON: {error}")
             continue
-        if not isinstance(job, dict) or not re.fullmatch(r"\w[\w.-]*", str(job.get("id"))):
+        if not isinstance(job, dict) or not isinstance(job.get("id"), str) or not re.fullmatch(r"\w[\w.-]*", job["id"]):
             bad.append(f"{FILE}, line {n}: no job with a usable id")
             continue
         job = copy.deepcopy(BLANK) | job
         if odd := odd_fields(job):
             bad.append(f"{FILE}, line {n}, {job['id']}: {', '.join(odd)} has no usable form")
+            continue
+        if job["material"] and leads_away(folder, job["material"]):
+            bad.append(f"{FILE}, line {n}, {job['id']}: its material {job['material']} is outside the database")
             continue
         found.append(job)
     ids = Counter(job["id"] for job in found)
@@ -161,6 +177,24 @@ def save(folder, lines):
     put(folder / FILE, "".join(text(job) for job in sorted(lines, key=lambda job: job["id"])))
 
 
+def read_waiting(folder):
+    """The openings that wait for their job, by the name of their file in openings/. Only the first run reads that folder."""
+    path, fields = folder / WAITING, ("company", "role", "place", "url", "status")
+    found = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    if not isinstance(found, dict) or not all(
+        isinstance(o, dict) and all(isinstance(o.get(k), str) for k in fields) for o in found.values()
+    ):
+        raise ValueError(f"each opening needs {', '.join(fields)}, as text")
+    return found
+
+
+def save_waiting(folder, openings):
+    if openings:
+        put(folder / WAITING, json.dumps(openings, ensure_ascii=False, indent=1) + "\n")
+    else:
+        (folder / WAITING).unlink(missing_ok=True)
+
+
 def text_of(folder, job):
     """The text of the posting, or None when no run could read it."""
     path = folder / "postings" / f"{job['id']}.txt"
@@ -181,19 +215,29 @@ def new_id(company, title, url, taken):
 
 # Remote work. A posting counts only when it says that the work itself can be done from another place
 
-THING = (  # what follows "remote" when it is a technology or something else that is no work
-    r"(?![\s-]*(?:controll?|sens(?:ing|or)|desktop|access|monitor|play\b|procedure|server|device|vehicle|operat|robot|diagnos|patient|debug|render|team"
-    r"|repositor|infrastructure|site|area|location is|island|region|assist|support|management|interview|onboarding|orientation|training|days?\b|\w+days?\b))"
+TOPIC = (  # what follows "remote" when it is a technology or something else that is no work
+    r"controll?|sens(?:ing|or)|desktop|access|monitor|play\b|procedure|server|device|vehicle|operat|robot|diagnos|patient|debug|render|team"
+    r"|repositor|infrastructure|site|area|location is|island|region|assist|support|management|interview|onboarding|orientation|training"
+)
+THING = rf"(?![\s-]*(?:{TOPIC}|days?\b|\w+days?\b))"
+UNREAL = (  # the same for "virtual", such as virtual reality, or virtual and augmented reality
+    r"(?!\W+(?:(?:and|or)\W+)?(?:(?:augmented|mixed|extended)\b|[AMVX]R\b|realit|production|world|environment|machine|character|human|camera|studio|set\b|try))"
 )
 WORK = r"(?:job|role|position|internship|intern|co-?op|opportunity|program|work|opening|assignment|basis)s?"
 OFFICE = r"(?:on-?\s?site|in-?\s?(?:office|person|studio))"
 IS = r"(?:is|are|will be|can be|may be|could be)"
+SEASONAL = r"summer|spring|fall|autumn|winter|20\d\d|paid|unpaid|full|part|time|\d+|weeks?|months?|remote"
+FIELD = r"software|engineer(?:ing)?|develop(?:er|ment)|programming|coding|web|data|science|design|product|research|marketing|business|tech(?:nology|nical)?"
+LINK = r"(?:and|but|or|for|with|in|at|from|during|this|so|because|until|only|over|through|due|unless|except)"  # words that end "is virtual"
 YES = [
     re.compile(rule, re.I)
     for rule in (
         rf"\b(?:fully|100\s?%|100 percent|completely|entirely)[\s-]+remote(?:ly)?\b{THING}",
-        rf"\b(?:remote|virtual){THING}[\s-]+(?:(?!or\b|and\b|teams?\b)[\w/]+[\s-]+){{0,3}}?(?!work\b){WORK}\b",
-        rf"\b{WORK}(?:\s+\w+){{0,3}}?\s+{IS}\s+(?:\w+\s+){{0,3}}?(?:remote|virtual)\b{THING}(?!\s+\w+ing\b)",
+        rf"\bremote{THING}[\s-]+(?:(?!or\b|and\b|teams?\b)[\w/]+[\s-]+){{0,3}}?(?!work\b){WORK}\b",
+        # Other words after "virtual" name what the interns make, as in "virtual production internship"
+        rf"\bvirtual[\s,-]+(?:(?:{SEASONAL}|{FIELD})[\s,-]+){{0,4}}?(?!work\b){WORK}\b",
+        rf"\b{WORK}(?:\s+\w+){{0,3}}?\s+{IS}\s+(?:\w+\s+){{0,3}}?remote\b{THING}(?!\s+\w+ing\b)",
+        rf"\b{WORK}(?:\s+\w+){{0,3}}?\s+{IS}\s+(?:\w+\s+){{0,3}}?virtual\b{UNREAL}(?=\s*(?:$|[^\w\s-]|{LINK}\b))",
         rf"\b(?:this|it)\s+is\s+(?:\w+\s+){{0,2}}?remote\b{THING}",
         # The people who work like that must be the interns, and not customers
         r"(?<!who )(?<!that )(?<!experience )\b(?:work(?:ing)?|perform(?:ed)?|done|completed?|intern|participate|based)"
@@ -226,26 +270,49 @@ HYBRID = [
         r"^\W*hybrid\s*(?:$|[).,;:(–—-]|(?:in|at|work|working|status|position|role)\b)|\(\s*hybrid\s*(?:$|[).,;:–—-])|#\s?LI-Hybrid\b",
     )
 ]
-MANY = r"(?:two|three|four|[2-4])"
-AWAY = r"(?:remote(?:ly)?|from home|virtual(?:ly)?|WFH)"
-DAY = r"(?:(?:mon|tues|wednes|thurs|fri)days?|days?)"
+SOME = r"(?:two|three|four|[2-4]|few|several|some|couple(?:\s+of)?)"
+MANY = rf"(?:(?:(?:one|1)\s*(?:or|to|[–-])\s*)?{SOME}(?:\s*(?:or|to|[–-])\s*(?:{SOME}|five|5))?)"  # such as "two or three"
+AWAY = rf"(?:remote(?:ly)?|from home|virtual(?:ly)?{UNREAL}|WFH)"
+NAMED = r"(?:mon|tues|wednes|thurs|fri)days?"
+DAY = rf"(?:{NAMED}|days?)"
+EACH = r"(?:a|per|each|every)"
+SELDOM = rf"\s+{EACH}\s+(?:month|quarter|semester|year)\b"  # two days in a month are not two days in a week
+FILL = (  # what can stand between "remotely" and the days
+    r"(?:for|on|up|to|during|at|most|only|just|work(?:ing)?|the|an?|is|are|possible|allowed|available|permitted|offered|optional|okay|ok"
+    r"|one|two|three|four|five|six|single|first|last|[1-9])"
+)
+CAN = (  # "you can work" between the days and "remotely". A word such as "and" starts something else
+    r"\s*,?\s+(?:(?!(?:and|but|or|so|while|because|as|where|which|who|since)\b)[\w’']+\s+){0,6}?(?:work(?:ing)?|be|is|are)\s+"
+)
+START = r"(?:^\W*|[,;:(–—]\s*|\b(?:and|but|or)\s+)(?:only\s+|just\s+)?"  # of a sentence, or of a part of it
+ONE_OF = rf"(?:(?:once|one\s+(?:day|time)|1\s+day)\s+{EACH}\s+(?:\w+\s+)?week\b|(?:once|one\s+day)\s+weekly\b|(?:{MANY}|\w+)(?:\s+(?:days?|times?))?{SELDOM})"
+A_DAY = rf"(?:(?:on|every|each)\s+)+(?:(?:other|second|single)\s+)?{NAMED}\b"
+MORE = rf"\s*(?:,|/|&|and\b|to\b|through\b|[–-])\s*(?:and\s+)?(?:on\s+)?{NAMED}\b"  # another day, so that it is not only one
+TIMES = rf"(?:twice|{MANY}\s+(?:days|times))\s+{EACH}\s+week\b|every\s+other\s+(?:day|week)\b"
 SOME_DAYS = re.compile(  # remote on two days or more is hybrid, on one day it is nothing
-    rf"\b{MANY}\s+(?:\w+\s+)?{AWAY}\s+(?:work(?:ing)?\s+)?days?\b|\b{MANY}\s+days?\b(?:\s+(?:a|per|each|every)\s+week|/week)?\s+(?:of\s+)?(?:working\s+)?{AWAY}\b"
-    rf"|\b{AWAY}\b\W+(?:(?:for|on|up|to|work)\s+)*{MANY}\s+days?\b",
+    rf"\b{MANY}\s+(?:\w+\s+)?{AWAY}\s+(?:work(?:ing)?\s+)?days?\b(?!{SELDOM})"
+    rf"|\b{MANY}\s+days?\b(?:\s+{EACH}\s+week|/week)?\s+(?:of\s+)?(?:working\s+)?{AWAY}\b{THING}"
+    rf"|\b{AWAY}\b\W+(?:{FILL}\s+)*(?:{MANY}\s+days?\b(?!{SELDOM})|{TIMES}|(?:(?:every|each)\s+)?{NAMED}{MORE})"
+    rf"|{START}(?:{TIMES}|{A_DAY}{MORE}){CAN}{AWAY}\b",
     re.I,
 )
 PARTLY = re.compile(  # words that make remote work an exception
-    rf"\b{AWAY}\b\W+(?:(?:for|on|up|to|during|work|the|a|one|two|three|four|five|six|single|first|last|[1-9])\s+)*(?:(?:{DAY}|weeks?|onboarding|orientation)\b)"
-    rf"|\b(?:one|a|1|single|each|every)\s+(?:\w+\s+)?{AWAY}\s+(?:work(?:ing)?\s+)?{DAY}\b|\b{DAY}(?:\s+(?:a|per)\s+week)?\s+(?:of\s+)?{AWAY}\b"
+    rf"\b{AWAY}\b\W+(?:{FILL}\s+)*(?:(?:{DAY}|weeks?|onboarding|orientation)\b|{ONE_OF}|{A_DAY})"
+    rf"|\b(?:one|a|1|single|each|every)\s+(?:\w+\s+)?{AWAY}\s+(?:work(?:ing)?\s+)?{DAY}\b"
+    rf"|\b(?:{DAY}(?:\s+{EACH}\s+week)?|{ONE_OF})\s+(?:of\s+)?{AWAY}\b"
+    rf"|{START}(?:{ONE_OF}|{A_DAY}){CAN}{AWAY}\b"
     rf"|\b(?:first|last|occasional(?:ly)?|some|limited|sometimes)\s+(?:\w+\s+){{0,3}}?{AWAY}\b",
     re.I,
 )
-FULL_WEEK = re.compile(r"\b(?:five|5)\s+days\b", re.I)
+FULL_WEEK = re.compile(
+    rf"\b{AWAY}\b\W+(?:{FILL}\s+)*(?:(?:five|5)\s+days\b(?!{SELDOM})|mon(?:day)?s?\s*(?:to|through|thru|[–-])\s*fri(?:day)?s?\b)"
+    rf"|\b(?:five|5)\s+days(?:\s+{EACH}\s+week)?\s*,?\s+(?:(?:fully|completely|entirely)\s+)?{AWAY}\b(?!\s+work)",
+    re.I,
+)
 MIX = re.compile(
     r"\b(?:combin|mix|balanc|blend)\w*\s+(?:of\s+)?(?:[\w-]+\s+){0,2}?(?:office|on-?site|in-person)[^.\n]{0,40}?\b(?:remote|from home)\b",
     re.I,
 )
-NAMED = r"(?:mon|tues|wednes|thurs|fri)days?"
 ONE_DAY = re.compile(
     rf"\b{AWAY}\b\W+(?:(?:work|on|every|each)\s+)*{NAMED}\b(?!\s*(?:,|/|&|and\b|or\b|to\b|through\b)\s*(?:and\s+|or\s+)?{NAMED})", re.I
 )
@@ -269,7 +336,8 @@ def shares_the_week(sentence):
         return True
     some = {found.lower().rstrip("s") for found in re.findall(rf"(?i)\b{NAMED}\b", sentence)}
     office = re.search(rf"(?i)\b(?:{OFFICE}|office|hub|studio)\b", sentence)
-    return len(some) > 1 and bool(office and re.search(rf"(?i)\b{AWAY}\b", sentence)) and not ONE_DAY.search(sentence)
+    away = re.search(rf"(?i)\b{AWAY}\b(?<!remote)|\bremote\b(?![\s-]*(?:{TOPIC}))", sentence)
+    return len(some) > 1 and bool(office and away) and not ONE_DAY.search(sentence)
 
 
 def remote(title, place, text):
@@ -291,7 +359,7 @@ def remote(title, place, text):
         shared, mixed = shares_the_week(s), says(HYBRID, s)
         half = half or shared or mixed
         choice = not re.search(r"(?i)\bhybrid\b", s) or re.search(r"(?i)\bor\b|\w/\w", s)  # "remote or hybrid" leaves the choice to you
-        if says(YES, s) and (FULL_WEEK.search(s) or choice and not shared and not PARTLY.search(s)):
+        if FULL_WEEK.search(s) and says(YES, s) or choice and not shared and says(YES, PARTLY.sub(" ; ", s)):
             return "yes"
     return "hybrid" if half else "no"
 
@@ -354,11 +422,33 @@ def add_names(job, names):
     job["names"] = sorted((list(n) if isinstance(n, tuple) else n for n in names_of(job) | names), key=json.dumps)
 
 
+def closed_by_update(job):
+    """True when `update` closed the job because it left, and not the owner."""
+    last = job["history"][-1] if job["history"] else {}
+    return job["status"] == last.get("status") == "closed" and "was" in last
+
+
+def decided(job):
+    """The status without what `update` did by itself, and if the owner chose it. A job starts as `new`, so that is no choice."""
+    status = job["history"][-1]["was"] if closed_by_update(job) else job["status"]
+    return status, status != "new" or any("was" not in h for h in job["history"])
+
+
+def weight(job):
+    """How much the status of a line counts against that of another line of the same job."""
+    status, chosen = decided(job)
+    return chosen, WEIGHT.index(status) if status in WEIGHT else -1
+
+
 def unite(keep, other):
     """Put a second line of one job into the first one. Nothing that the owner wrote gets lost."""
+    keep["status"], chosen = decided(keep)  # a source shows the job now, so it is not closed because it left
     keep["history"] = sorted(keep["history"] + other["history"], key=lambda h: str(h.get("at"))[:19])
     if keep["material"] and other["material"]:
         keep["history"].append({"at": now().isoformat(), "status": keep["status"], "note": f"more material is in {other['material']}"})
+    if keep["history"] and (keep["history"][-1].get("status") != keep["status"] or closed_by_update(keep)):
+        last = {"at": now().isoformat(), "status": keep["status"], "note": "two lines were one job"}
+        keep["history"].append(last if chosen else last | {"was": "closed"})  # so that the end of the history always gives the status
     if not keep["next"]:
         keep["next"], keep["next_on"] = other["next"], other["next_on"]
     for field in ("submitted", "material"):
@@ -371,12 +461,28 @@ def unite(keep, other):
         keep[field] = other[field]
 
 
+def without_text(job, r, text, rules, unsure):
+    """The row of a posting that gave no text today. The text of an earlier run still counts.
+
+    What the source says now counts too. But when it only repeats its words of that run, the better words of the company's page stay,
+    and so do the words of a source that did not answer.
+    """
+    r, lost = r | {"text": text, "said": dict(r["said"])}, {*job["sources"]} & unsure - {*r["sources"]}
+    for field in sheet.SAID:
+        before = job["said"].get(field, job[field])
+        fresh = r[field] and (r[field] != r["said"][field] or r[field] != before and not lost)
+        if job[field] and not fresh:
+            r[field], r["said"][field] = job[field], job["said"].get(field)
+    seen = text is not None and names_of(job) & sheet.keys(r["url"])
+    if job["url"] and (seen or sheet.is_short(r["url"], rules) and not sheet.is_short(job["url"], rules)):
+        r["url"] = job["url"]
+    return r
+
+
 def refresh(job, r, text, skills, rules, today, unsure):
-    """Take over what the posting says now. `text` is what an earlier run read. When this run read nothing, it still counts."""
-    if r["text"] is None and text is not None:
-        seen = names_of(job) & sheet.keys(r["url"]) or sheet.is_short(r["url"], rules)
-        keep = {k: job[k] for k in ("title", "place", "pay", "posted", "closes")} | ({"url": job["url"]} if seen else {})
-        r = r | keep | {"text": text, "closes": r["closes"] or job["closes"]}
+    """Take over what the posting says now. `text` is what an earlier run read."""
+    if r["text"] is None:
+        r = without_text(job, r, text, rules, unsure)
     got = sheet.score(r["title"], r["text"], skills, rules)
     job |= {
         "title": r["title"],
@@ -391,9 +497,30 @@ def refresh(job, r, text, skills, rules, today, unsure):
         "rules": sheet.demands(r),
         "url": r["url"],
     }
+    job["said"] = {k: r["said"][k] for k in sheet.SAID if r["said"][k] and r["said"][k] != job[k]}
     kept = [s for s in job["sources"] if s in r["sources"] or s in unsure]
     job["sources"] = kept + [s for s in r["sources"] if s not in kept]
     add_names(job, names_in(r))
+
+
+def numbers_in(names):
+    return {n for n in names if isinstance(n, tuple)}
+
+
+def links_in(names, rules):
+    """The names without the short links, which say nothing about the job behind them."""
+    return {n for n in names if isinstance(n, tuple) or not sheet.is_short(f"https://{n}", rules)}
+
+
+def shows(r, names, rules):
+    """Say if a row shows the job with these names, when they have at least one in common.
+
+    A common number in a hiring system is sure, and so is the address of the posting itself, unless its number is another one now.
+    An old link that only led to the job can lead to another one today. So there a number in the address counts too.
+    """
+    if numbers_in(names) & r["names"]:
+        return True
+    return not sheet.apart(numbers_in(names) if names & r["names"] else links_in(names, rules), r["names"])
 
 
 def connect(lines, rows, rules):
@@ -401,18 +528,25 @@ def connect(lines, rows, rules):
 
     Return pairs of a row and its line or None, and the lines that turned out to be a second line of another job.
     """
-    known, joined = {}, []
+    known, pairs, joined = {}, [], []
     for job in lines:
         known |= {name: job for name in names_of(job)}
-    for r in rows:  # a row can connect two lines, for example when a run could read a short link at last
-        same = {job["id"]: job for name in names_in(r) if (job := known.get(name))}
-        keep, *others = sorted(same.values(), key=lambda j: (j["status"] in WEIGHT and -WEIGHT.index(j["status"]), j["id"])) or [None]
-        for other in others:
-            unite(keep, other)
-            known |= {name: keep for name in names_of(other)}
-            lines.remove(other)
-            joined.append((keep, other))
-    pairs = [(r, next((known[name] for name in names_in(r) if name in known), None)) for r in rows]
+    for r in rows:
+        near = {job["id"]: job for name in names_in(r) if (job := known.get(name))}
+        same = [job for job in near.values() if shows(r, names_of(job), rules)]
+        keep, *others = sorted(sorted(same, key=lambda j: j["id"]), key=weight, reverse=True) or [None]
+        for other in others:  # a row can connect two lines, for example when a run could read a short link at last
+            if not sheet.apart(numbers_in(names_of(keep)), numbers_in(names_of(other))):
+                unite(keep, other)
+                known |= {name: keep for name in names_of(other)}
+                pairs = [(row, keep if job is other else job) for row, job in pairs]
+                lines.remove(other)
+                joined.append((keep, other))
+        for name in names_in(r):  # a link belongs to the job that it shows now, so that no later run joins the two by it
+            if (job := known.get(name)) and job is not keep:
+                job["names"] = [n for n in job["names"] if n != (list(name) if isinstance(name, tuple) else name)]
+                known.pop(name)
+        pairs.append((r, keep))
     # A line that this run did not see can have a new link. A closed one cannot, because a later job can have the same name
     seen = {job["id"] for _, job in pairs if job}
     free = [job for job in lines if job["id"] not in seen and (job["open"] or not job["sources"])]
@@ -426,8 +560,7 @@ def connect(lines, rows, rules):
         found = [job for job in free if like(job)]
         if sheet.is_short(r["url"], rules) or len(found) != 1 or any(like(o) for o in rows if o is not r):
             return None  # nobody can say which one it is
-        links = {n for n in names_of(found[0]) if isinstance(n, tuple) or not sheet.is_short(f"https://{n}", rules)}
-        return None if sheet.apart(links, r["names"]) else found[0]
+        return None if sheet.apart(links_in(names_of(found[0]), rules), r["names"]) else found[0]
 
     for n, (r, job) in enumerate(pairs):
         if job is None and (job := twin(r)):
@@ -438,13 +571,13 @@ def connect(lines, rows, rules):
 
 def merge(lines, texts, rows, report, skills, rules, today):
     """Bring the lines up to date with the rows of a run. Return what happened. `texts` holds the texts by id."""
-    did = {"new": [], "closed": [], "back": []}
+    did = {"new": [], "closed": [], "back": [], "tracked": []}
     pairs, did["joined"] = connect(lines, rows, rules)
     for job, other in did["joined"]:
         old = texts.pop(other["id"])
         if texts[job["id"]] is None and old is not None:  # only the second line knew the posting
             texts[job["id"]] = old
-            job |= {k: other[k] for k in ("title", "place", "pay", "posted", "closes", "url")}
+            job |= {k: other[k] for k in (*sheet.SAID, "said", "url")}
     groups = {}
     for r, job in pairs:
         if job is None:
@@ -463,9 +596,16 @@ def merge(lines, texts, rows, report, skills, rules, today):
         if not job["open"]:
             job["open"] = True
             did["back"].append(job)
-            if job["status"] == "closed" and job["history"] and "was" in job["history"][-1]:  # `update` closed it, not the owner
-                job["status"] = job["history"][-1]["was"]
-                job["history"].append({"at": now().isoformat(), "status": job["status"], "note": "a source shows it again"})
+            if closed_by_update(job):
+                job["status"], _ = decided(job)
+                job["history"].append(
+                    {"at": now().isoformat(), "status": job["status"], "was": "closed", "note": "a source shows it again"}
+                )
+        tracked = next((r["status"] for r in found if r["status"] != "new"), None)
+        if tracked and not decided(job)[1]:
+            job["status"] = OPENINGS.get(tracked, tracked)
+            job["history"].append({"at": now().isoformat(), "status": job["status"], "note": f'openings/ says "{tracked}"'})
+            did["tracked"].append(job)
     gone = {}
     for r in report["unfit"]:
         gone |= dict.fromkeys(names_in(r), (r, f"the company names another season or place: {r['unfit']}"))
@@ -475,7 +615,8 @@ def merge(lines, texts, rows, report, skills, rules, today):
     for job in lines:
         if job["id"] in groups or not job["open"] or {*job["sources"]} & report["unsure"]:
             continue
-        r, why = next((gone[name] for name in names_of(job) if name in gone), (None, "it left its source"))
+        names = names_of(job)
+        r, why = next((gone[name] for name in names if name in gone and shows(gone[name][0], names, rules)), (None, "it left its source"))
         job["open"], job["closes"] = False, r and r["closes"] or job["closes"]
         did["closed"].append((job, why))
         if job["status"] in UNDECIDED:
@@ -507,16 +648,18 @@ def there(place, name):
     return [p for p in sorted(place.iterdir()) if p.is_file() and p.name.lower().startswith(name)] if place.is_dir() else []
 
 
-def lacks(place):
-    """What a folder still needs before its application counts as submitted."""
+def lacks(place, sent=True):
+    """What a folder still needs before its application counts as submitted. Without `sent`, only the files that `preparing` makes."""
     found = []
     if not any(is_pdf(p) if p.suffix.lower() == ".pdf" else re.search(rb"\w", p.read_bytes()) for p in there(place, "posting")):
         found.append("the text of the posting, in posting.txt")
-    if not any(is_pdf(p) for p in there(place, "") if re.search(r"(?i)resume|résumé|\bcv\b.*\.pdf$", unicodedata.normalize("NFC", p.name))):
+    if sent and not any(
+        is_pdf(p) for p in there(place, "") if re.search(r"(?i)resume|résumé|\bcv\b.*\.pdf$", unicodedata.normalize("NFC", p.name))
+    ):
         found.append("a PDF of the resume, such as resume.pdf")
     for name in PAGES:
         pages = there(place, name)
-        if not any(own_words(p) for p in pages):
+        if not pages or sent and not any(own_words(p) for p in pages):
             found.append(f"your words in {name}.md. It is still the empty template" if pages else f"the page {name}.md")
     return found
 
@@ -545,21 +688,27 @@ def moment(value):
     return (found if found.tzinfo else found.astimezone()).isoformat(timespec="seconds")
 
 
-def is_time(value):
-    """True for a day such as 2027-01-31, or a time on it."""
+def has_clock(value):
+    """True for a day with a time on it, such as 2027-01-31T21:30. Python also reads 20270131 and 2027-W04-7, and makes them midnight."""
+    if not isinstance(value, str) or not re.match(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d", value) or not jobs.is_day(value[:10]):
+        return False
     try:
-        return isinstance(value, str) and (jobs.is_day(value) or bool(datetime.fromisoformat(value)))
-    except ValueError:
+        return bool(moment(value))
+    except (ValueError, OverflowError):
         return False
 
 
-def when(value):
+def is_time(value):
+    """True for a day such as 2027-01-31, or a time on it."""
+    return isinstance(value, str) and (jobs.is_day(value) or has_clock(value))
+
+
+def when(value, name):
     """The day or the time of a field in application.toml, as text."""
-    if isinstance(value, datetime) or isinstance(value, str) and is_time(value) and not jobs.is_day(value):
-        return moment(value)
-    if isinstance(value, date) or is_time(value):
-        return str(value)
-    raise ValueError(f"{value!r} is no date and no time")
+    text = value if isinstance(value, str) else value.isoformat() if isinstance(value, date) else None
+    if not is_time(text):
+        raise ValueError(f"{name}: {str(value)!r} is no date and no time")
+    return moment(text) if has_clock(text) else text
 
 
 def simple(value):
@@ -577,11 +726,20 @@ FIELDS = dict(
 
 
 def take_in(path, lines, rules, today):
-    """Connect a folder that a person made, with its application.toml, to the job with the same link. Return the job."""
-    found, place = tomllib.loads(path.read_text(encoding="utf-8")), f"material/{path.parent.name}"
+    """Connect a folder that a person made, with its application.toml, to the job with the same link. Return the job.
+
+    A mistake raises an error before any line changes, because a line in another form would stop every later command.
+    """
+    folder, place = path.parents[2], f"material/{path.parent.name}"
+    if leads_away(folder, place):
+        raise ValueError("the folder is a link to a place outside the database")
+    found = tomllib.loads(path.read_text(encoding="utf-8"))
     for name in ("company", "role", "url"):
         if not isinstance(found.get(name), str) or not found[name].strip():
             raise ValueError(f"{name} is missing")
+    for name in ("place", "pay"):
+        if not isinstance(found.get(name, ""), str):
+            raise ValueError(f"{name} must be text")
     if not jobs.host_of(found["url"].strip()):
         raise ValueError("url must start with https:// and name a site")
     status = OPENINGS.get(str(found.get("status")), found.get("status"))
@@ -589,32 +747,41 @@ def take_in(path, lines, rules, today):
         raise ValueError(f"the status {status!r} is not one of {', '.join(STATUSES)}")
     if not isinstance(found.get("history", []), list):
         raise ValueError("history must be a list")
-    history = [{"at": when(at(h, "date")), "note": str(at(h, "what"))} for h in found.pop("history", [])]
-    submitted = when(found["submitted"]) if "submitted" in found else None
+    history = [{"at": when(at(h, "date"), "history"), "note": str(at(h, "what"))} for h in found.pop("history", [])]
+    submitted = when(found["submitted"], "submitted") if "submitted" in found else None
+    if found.get("closes", "") != "":
+        found["closes"] = when(found["closes"], "closes")[:10]
     step, step_on = found.get("next_step") or None, found.get("follow_up")
-    step_on = when(step_on)[:10] if isinstance(step_on, date) or is_time(step_on) else None
-    names = sheet.keys(found["url"].strip())
-    job = next((j for j in lines if names_of(j) & names), None)
-    if job and job["material"]:
-        raise ValueError(f"the job {job['id']} has the folder {job['material']} already")
-    says = {field: simple(found.pop(name)) for field, name in FIELDS.items() if name in found}
-    if not job:
-        job = copy.deepcopy(BLANK) | {k: v for k, v in says.items() if v} | {"first_seen": today.isoformat(), "remote": sheet.UNREAD}
+    step_on = when(step_on, "follow_up")[:10] if isinstance(step_on, date) or is_time(step_on) else None
+    says = {field: value for field, name in FIELDS.items() if (value := found.pop(name, "").strip())}
+    names = sheet.keys(says["url"])
+    known = next((j for j in lines if names_of(j) & names), None)
+    if known and known["material"]:
+        raise ValueError(f"the job {known['id']} has the folder {known['material']} already")
+    if known:
+        job = copy.deepcopy(known)
+    else:
+        job = copy.deepcopy(BLANK) | says | {"first_seen": today.isoformat(), "remote": sheet.UNREAD}
         job["id"] = new_id(job["company"], job["title"], job["url"], {j["id"] for j in lines})
         got = sheet.score(job["title"], None, [], rules)
         job |= {"kind": got["kind"], "have": got["have"], "missing": got["missing"], "rules": f"Check: {sheet.UNREAD}"}
         add_names(job, names)
-        lines.append(job)
     for name in ("status", "submitted", "next_step", *(["follow_up"] if step_on else [])):
         found.pop(name, None)
     # The posting decides about a field that both have, so a value of the person that differs stays here. The link is the same one
-    other = {FIELDS[k]: v for k, v in says.items() if v and v != job[k] and k != "url"}
+    other = {FIELDS[k]: v for k, v in says.items() if v != job[k] and k != "url"}
     job["application"] = other | {k: simple(v) for k, v in found.items()}
-    job["history"] = sorted(history + job["history"], key=lambda h: h["at"][:19])
+    job["history"] = sorted(history + job["history"], key=lambda h: str(h.get("at"))[:19])
     job["history"].append({"at": now().isoformat(), "status": status, "note": f"taken in from {place}"})
     job |= {"status": status, "submitted": submitted or job["submitted"], "material": place}
     if step or step_on:
         job |= {"next": str(step or "Follow up"), "next_on": step_on}
+    if odd := odd_fields(job):
+        raise ValueError(f"{', '.join(odd)} has no usable form")
+    if known:
+        known |= job
+        return known
+    lines.append(job)
     return job
 
 
@@ -743,11 +910,19 @@ def levels_or_exit(folder):
         sys.exit(f"priorities.toml does not have the form of templates/priorities.toml: {error}")
 
 
+def waiting_or_exit(folder):
+    try:
+        return read_waiting(folder)
+    except ValueError as error:
+        sys.exit(f"{WAITING} needs a repair first: {error}")
+
+
 def update(folder, root=jobs.ROOT, today=None, send=sheet.send, pause=sheet.PAUSE):
     """Collect jobs like `sheet`, and bring the database up to date. A mistake in its files stops the run before it starts."""
     sheet.need_package("update")
     load(folder, first=True)
     levels_or_exit(folder)
+    waiting_or_exit(folder)
     today = today or date.today()
     rows, report, skills, rules = sheet.gather(root, today, send, pause)
     sheet.tell(rows, report, rules)
@@ -755,11 +930,12 @@ def update(folder, root=jobs.ROOT, today=None, send=sheet.send, pause=sheet.PAUS
         first = not (folder / FILE).exists()
         lines, levels, refused = load(folder, first=True), levels_or_exit(folder), []  # again, because a run takes minutes
         texts = {job["id"]: text_of(folder, job) for job in lines}
-        tracked = jobs.openings(root) if first else {}
+        tracked = jobs.openings(root) if first else waiting_or_exit(folder)
         lost = sheet.track(rows, tracked)
+        waiting = {name: {k: str(tracked[name].get(k, "")) for k in ("company", "role", "place", "url", "status")} for name in lost}
+        if not report["unsure"]:  # every source answered, so only the address counts from now on. A later job can have the same name
+            waiting = {name: o | {"role": ""} for name, o in waiting.items()}
         did = merge(lines, texts, rows, report, skills, rules, today)
-        if first:
-            take_openings(lines, rows)
         places = {job["material"] for job in lines}
         for path in sorted(folder.glob("material/*/application.toml")):
             if f"material/{path.parent.name}" not in places:
@@ -774,33 +950,28 @@ def update(folder, root=jobs.ROOT, today=None, send=sheet.send, pause=sheet.PAUS
             job["priority"], job["rank"] = priority(job, text, levels)
             if text is not None:
                 put(folder / "postings" / f"{job['id']}.txt", text + "\n")
-        if first:
-            for job in lines:
-                if job["status"] in APPLIED and not job["material"]:
-                    prepare(folder, job, lines, texts.get(job["id"]))
+        for job in did["tracked"]:
+            if job["status"] in APPLIED and not job["material"]:
+                prepare(folder, job, lines, texts.get(job["id"]))
+        if first:  # before the jobs, because a run that stops between the two is again a first run
+            save_waiting(folder, waiting)
         save(folder, lines)
+        if not first:  # after the jobs, so that no status gets lost
+            save_waiting(folder, waiting)
         for _, other in did["joined"]:
             (folder / "postings" / f"{other['id']}.txt").unlink(missing_ok=True)
         write_views(folder, lines, today)
     report_run(folder, lines, did, today)
-    if lost:
-        print(f"No job of this run fits these files of openings/, so the database does not have their status: {', '.join(lost)}")
+    if did["tracked"]:
+        print("The status comes from openings/: " + sheet.named([f"{named(j)} ({j['status']})" for j in did["tracked"]]))
+    if first and lost:
+        print(f"No job of this run fits these files of openings/. Their status waits in {WAITING} for a later run: {'; '.join(lost)}")
     if not (folder / "priorities.toml").exists():
         print(f"Every job has the same priority. Copy templates/priorities.toml to {folder} and write your own levels.")
     for problem in refused:
         print(problem)
     print(f"Wrote {FILE}, job-database.xlsx and README.md: {sum(j['open'] for j in lines)} open, {len(lines)} in all.")
     return 1 if report["failed"] or report["partly"] or refused else 0
-
-
-def take_openings(lines, rows):
-    """Give the lines of the first run the status that openings/ has for their row."""
-    status = {name: r["status"] for r in rows for name in names_in(r)}
-    for job in lines:
-        found = next((status[name] for name in names_of(job) if name in status), "new")
-        if found != "new":
-            job["status"] = OPENINGS.get(found, found)
-            job["history"].append({"at": now().isoformat(), "status": job["status"], "note": f'openings/ says "{found}"'})
 
 
 def report_run(folder, lines, did, today):
@@ -890,10 +1061,12 @@ def show(folder, who):
     if not job:
         return 1
     print(named(job))
-    for field in (k for k in job if k not in ("history", "application", "names", "sources")):
+    for field in (k for k in job if k not in ("history", "application", "names", "said", "sources")):
         print(f"  {field:<11} {'-' if job[field] in (None, '') else job[field]}")
     print(f"  {'sources':<11} {', '.join(job['sources']) or '-'}")
     print(f"  {'links':<11} {', '.join(n if isinstance(n, str) else ' '.join(n) for n in job['names'])}")
+    for name, value in job["said"].items():
+        print(f"  a list says, {name}: {value}")
     for name, value in job.get("application", {}).items():
         print(f"  application, {name}: {value}")
     print("History")
@@ -915,20 +1088,26 @@ def check(folder):
     lines, found = read_lines(folder)
     for job in lines:
         bad = [] if job["status"] in STATUSES else [f"{job['status']!r} is no status"]
-        bad += [f"{k} is no date: {job[k]!r}" for k in ("posted", "closes", "first_seen", "next_on") if job[k] and not to_day(job[k])]
-        bad += [f"submitted is no time: {job['submitted']!r}"] if job["submitted"] and not is_time(job["submitted"]) else []
+        bad += [
+            f"{k} is no date: {job[k]!r}"
+            for k in ("posted", "closes", "first_seen", "next_on")
+            if job[k] is not None and not to_day(job[k])
+        ]
+        bad += [f"submitted is no time: {job['submitted']!r}"] if job["submitted"] is not None and not is_time(job["submitted"]) else []
         for h in job["history"]:
             bad += [] if is_time(h.get("at")) else [f"an entry of its history has no date: {h.get('at')!r}"]
             bad += [] if h.get("status") in (None, *STATUSES) else [f"its history has an unknown status: {h['status']!r}"]
+            bad += [] if h.get("next_on") is None or to_day(h["next_on"]) else [f"next_on in its history is no date: {h['next_on']!r}"]
         if job["status"] in APPLIED:
             if not job["material"] or not (folder / job["material"]).is_dir():
                 bad.append(f"its folder is missing: {job['material'] or 'none is named'}")
-            elif job["status"] != "preparing" and (missing := lacks(folder / job["material"])):
+            elif missing := lacks(folder / job["material"], sent=job["status"] != "preparing"):
                 bad.append(f"{job['material']} still needs {'; '.join(missing)}")
         found += [f"{job['id']}: {problem}" for problem in bad]
-    try:
-        read_levels(folder)
-    except ValueError as error:
-        found.append(f"priorities.toml: {error}")
+    for name, read in (("priorities.toml", read_levels), (WAITING, read_waiting)):
+        try:
+            read(folder)
+        except ValueError as error:
+            found.append(f"{name}: {error}")
     print("\n".join(found) or f"OK: {how_many(len(lines))}")
     return 1 if found else 0
