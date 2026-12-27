@@ -442,6 +442,7 @@ def row(company, title, place, url, sources, text=None, posted=None, closes=None
         "url": url.strip(),
         "urls": [url.strip()],  # every address that shows this job
         "names": keys(url.strip()),
+        "given": keys(url.strip()),  # the names of every link that a source gave, by which the database knows a job again
         "aliases": set(),  # the names of a short link that led here. They find the status of an opening, but join no rows
         "sources": sources,
         "text": readable(text),
@@ -786,6 +787,7 @@ def combine(old, new):
         old["url"], old["short"] = new["url"], False
     old["names"] |= new["names"]
     old["aliases"] |= new["aliases"]
+    old["given"] |= new["given"]
     old["urls"] = different(old["urls"] + new["urls"])
     old["posted"] = min((d for d in (old["posted"], new["posted"]) if d), default=None)
     old["sources"] = list(dict.fromkeys(old["sources"] + new["sources"]))
@@ -856,11 +858,12 @@ def track(rows, openings):
 
     Without the same address, the company, the title and the city must fit exactly one row, and no number may differ.
     The title of the row can add the words Software Engineer.
-    A wrong "applied" would hide a new job, so any doubt leaves "new".
+    A wrong "applied" would hide a new job, so any doubt leaves "new". Return the names of the openings that fit no row.
     """
+    lost = []
     for r in rows:
         r["status"] = "new"
-    for o in openings.values():
+    for name, o in openings.items():
         names, place = keys(o["url"]), cities(re.sub(r"(?i)\s+or\s+", "; ", o.get("place", "")))
         title = title_words(o["role"])
         titles = title, tuple(sorted({*title, "software", "engineer"}))
@@ -877,6 +880,9 @@ def track(rows, openings):
             hits = hits if len(hits) == 1 else []
         for r in hits:
             r["status"] = o["status"]
+        if not hits:
+            lost.append(name)
+    return lost
 
 
 # The match
@@ -1599,8 +1605,11 @@ async def collect(root, config, reader, today):
     other = [(s["name"], s["kind"], s["board"] if s["kind"] in (*BOARDS, "github_list") else s) for s in config["source"]]
     sources = sorted(named + other, key=lambda s: s[1] == "github_list")  # a company's own words come before those of a list
     answers = await asyncio.gather(by_hand(), *(read(*s) for s in sources), return_exceptions=True)
-    rows, count, failed, partly = [], 0, [], []
-    for name, answer in zip([HAND, *(s[0] for s in sources)], answers):
+    rows, count, failed, partly, unsure = [], 0, [], [], set()
+    labels = [HAND, *(name if kind == "github_list" else f"{name} board" for name, kind, _ in sources)]  # as the rows name their sources
+    for name, label, answer in zip([HAND, *(s[0] for s in sources)], labels, answers):
+        if isinstance(answer, Exception) or answer[2]:
+            unsure.add(label)
         if isinstance(answer, Exception):
             failed.append(f"{name}: {answer}" if isinstance(answer, Unread) else f"{name}: {type(answer).__name__}: {answer}")
             continue
@@ -1623,7 +1632,7 @@ async def collect(root, config, reader, today):
     parts = {"closed": [], "unfit": [], "open": []}
     for r in rows:
         parts["closed" if r.get("closed") or r["over"] else "unfit" if r.get("unfit") else "open"].append(r)
-    report = {"read": count, "sources": len(answers), "failed": failed, "partly": partly}
+    report = {"read": count, "sources": len(answers), "failed": failed, "partly": partly, "unsure": unsure}
     return join(parts["open"], rules), report | {name: join_names(parts[name]) for name in ("closed", "unfit")}
 
 
@@ -1651,6 +1660,10 @@ def cells(r, skills, rules, today):
         r["status"],
         ", ".join(r["sources"]),
     ]
+
+
+def is_new(posted, today):
+    return bool(posted) and (today - posted).days <= NEW_DAYS
 
 
 def order(line):
@@ -1692,36 +1705,50 @@ def how_to_read(today, report):
     ]
 
 
-def write(path, lines, today, report):
+def new_book():
     from openpyxl import Workbook
-    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
-    from openpyxl.styles import Alignment, Font, PatternFill
 
     book = Workbook()
     book.remove(book.active)
-    new = [line for line in lines if line[0] and (today - line[0]).days <= NEW_DAYS]
+    return book
+
+
+def add_table(book, name, columns, lines):
+    """Add a sheet with one table. `columns` gives the name and the width of each column."""
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+    from openpyxl.styles import Font, PatternFill
+
+    page = book.create_sheet(name)
+    page.append(list(columns))
+    for cell, width in zip(page[1], columns.values()):
+        cell.font, cell.fill = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor="1F3A5F")
+        page.column_dimensions[cell.column_letter].width = width
+    for number, line in enumerate(lines, 2):
+        for column, value in enumerate(line, 1):
+            cell = page.cell(number, column)
+            cell.value = ILLEGAL_CHARACTERS_RE.sub("", value)[:32000] if isinstance(value, str) else value
+            if value is None or value == "":
+                cell.value = NOT_GIVEN
+            elif isinstance(value, date):
+                cell.number_format = "yyyy-mm-dd"
+            elif isinstance(value, float):
+                cell.number_format = "0%"
+            elif isinstance(value, str) and cell.data_type == "f":
+                cell.data_type = "s"  # a title that starts with = is text, not a formula
+        link = page.cell(number, list(columns).index("Apply") + 1)
+        if re.match(r"(?i)https?://", str(link.value)):
+            link.hyperlink, link.font = link.value, Font(color="0563C1", underline="single")
+    page.freeze_panes, page.auto_filter.ref = "A2", f"A1:{page.cell(1, len(columns)).column_letter}{page.max_row}"
+    return page
+
+
+def write(path, lines, today, report):
+    from openpyxl.styles import Alignment, Font
+
+    book = new_book()
+    new = [line for line in lines if is_new(line[0], today)]
     for name, part in (("New", new), ("All", lines)):
-        page = book.create_sheet(name)
-        page.append(list(COLUMNS))
-        for cell, width in zip(page[1], COLUMNS.values()):
-            cell.font, cell.fill = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor="1F3A5F")
-            page.column_dimensions[cell.column_letter].width = width
-        for number, line in enumerate(part, 2):
-            for column, value in enumerate(line, 1):
-                cell = page.cell(number, column)
-                cell.value = ILLEGAL_CHARACTERS_RE.sub("", value)[:32000] if isinstance(value, str) else value
-                if value is None or value == "":
-                    cell.value = NOT_GIVEN
-                elif isinstance(value, date):
-                    cell.number_format = "yyyy-mm-dd"
-                elif isinstance(value, float):
-                    cell.number_format = "0%"
-                elif isinstance(value, str) and cell.data_type == "f":
-                    cell.data_type = "s"  # a title that starts with = is text, not a formula
-            link = page.cell(number, list(COLUMNS).index("Apply") + 1)
-            if re.match(r"(?i)https?://", str(link.value)):
-                link.hyperlink, link.font = link.value, Font(color="0563C1", underline="single")
-        page.freeze_panes, page.auto_filter.ref = "A2", f"A1:{page.cell(1, len(COLUMNS)).column_letter}{page.max_row}"
+        add_table(book, name, COLUMNS, part)
     page = book.create_sheet("How to read")
     page.column_dimensions["A"].width = 120
     for text in how_to_read(today, report):
@@ -1752,24 +1779,28 @@ def named(names):
     return "; ".join(names[:10]) + (f"; and {len(names) - 10} more" if len(names) > 10 else "")
 
 
-def run(root=jobs.ROOT, today=None, send=send, pause=PAUSE):
-    start, today, skills, config = time.monotonic(), today or date.today(), load_skills(root), jobs.load(root)
+def need_package(command):
     try:
         import openpyxl  # noqa: F401
     except ImportError:
-        sys.exit("sheet needs the package openpyxl from requirements.txt. README.md shows how to install it.")
+        sys.exit(f"{command} needs the package openpyxl from requirements.txt. README.md shows how to install it.")
+
+
+def gather(root, today, send=send, pause=PAUSE):
+    """Collect the open jobs that fit, for `sheet` and for the database. Return the rows, what happened, the skills and the rules."""
+    skills, config = load_skills(root), jobs.load(root)
+    rules = config["sheet"]
 
     async def work():
-        rules = config["sheet"]
         return await collect(root, config, Reader(Web(rules["never"], send, pause), Cache(root / "data/cache", today), rules), today)
 
     rows, report = asyncio.run(work())
-    rules, old = config["sheet"], [r for r in rows if r.get("old")]
-    report["old"] = len(old)
-    track(rows, jobs.openings(root))
-    lines = sorted((cells(r, skills, rules, today) for r in rows), key=order)
-    new = write(root / "output/jobs.xlsx", lines, today, report)
-    unread = [r for r in rows if not r["text"]]
+    return rows, report | {"old": sum(1 for r in rows if r.get("old"))}, skills, rules
+
+
+def tell(rows, report, rules):
+    """Print what a run read and what it could not read."""
+    unread, old = [r for r in rows if not r["text"]], [r for r in rows if r.get("old")]
     print(
         f"Read {report['read']} jobs from {report['sources'] - len(report['failed'])} of {report['sources']} sources. "
         f"Kept {len(rows)}, scored {len(rows) - len(unread)}, could not read the text of {len(unread)}."
@@ -1796,5 +1827,15 @@ def run(root=jobs.ROOT, today=None, send=send, pause=PAUSE):
     for part, why in ((report["closed"], "they are closed"), (report["unfit"], "the company names another season or place")):
         if part:
             print(f"Left out because {why}: {len(part)}. {named([r['company'] + ', ' + r['title'] for r in part])}")
+
+
+def run(root=jobs.ROOT, today=None, send=send, pause=PAUSE):
+    start, today = time.monotonic(), today or date.today()
+    need_package("sheet")
+    rows, report, skills, rules = gather(root, today, send, pause)
+    track(rows, jobs.openings(root))
+    lines = sorted((cells(r, skills, rules, today) for r in rows), key=order)
+    new = write(root / "output/jobs.xlsx", lines, today, report)
+    tell(rows, report, rules)
     print(f"Wrote output/jobs.xlsx: {new} new, {len(rows)} in all. It took {(time.monotonic() - start) / 60:.1f} minutes.")
     return 1 if report["failed"] or report["partly"] else 0

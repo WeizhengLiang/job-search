@@ -1,0 +1,27 @@
+# The form of priorities.toml, which ranks the jobs of the database. These levels are invented.
+# Copy this file to the folder of the database and write your own levels, the best one first. The next `update` ranks every job again.
+#
+# A level has a name and up to four conditions: kind, place, title and text. All conditions of a level must fit, and the first
+# level that fits a job is its priority. Two levels can have the same name, when a job needs to fit only one of them.
+# Each condition is a regular expression, as in skills.toml. Capital and small letters count the same.
+# kind: Game, AI agents and tools, or Software.
+# place: the place in the posting, and the word Remote or Hybrid when the posting says that the work can be done like that.
+
+[[level]]
+name = "1 Games in Atlantis"
+kind = 'game'
+place = 'atlantis|remote'
+
+[[level]]
+name = "2 Sample tools"
+title = '\btools?\b|prototyp'
+text = 'example engine|samplescript'
+
+[[level]]
+name = "3 Atlantis"
+place = 'atlantis'
+
+# A job with one of these words comes last, whatever else fits. So does a job that fits no level.
+[last]
+name = "4 Last"
+words = 'unpaid|volunteer'

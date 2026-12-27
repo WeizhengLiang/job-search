@@ -10,6 +10,7 @@ The goal is a job offer, first for Summer 2027.
 | `openings/*.toml` | One file for each role: place, pay, closing date, status, why it fits, open points |
 | `sources.toml` | The boards that `scan` and `sheet` read, the rules for titles and places, and the sites that a person must open |
 | `sheet.py`, `skills.example.toml` | The code of `jobs.py sheet`, and the form of `skills.toml` |
+| `database.py`, `templates/` | The code of the private database, and the empty files that it starts from |
 | `data/found.json` | Jobs that a person or a search found by hand. `sheet` shows them too |
 | `portals.yml`, `config/`, `cv.md` | Settings for `career-ops`, which reads the big US studios |
 | `data/postings.json` | Every posting that a scan kept, with the first and last day it was seen |
@@ -20,7 +21,7 @@ The goal is a job offer, first for Summer 2027.
 
 ## Find jobs
 
-Python 3.11 or later. Only `sheet` needs a package.
+Python 3.11 or later. Only `sheet`, `update` and `mark` need a package.
 
 ```sh
 python3 jobs.py scan                      # read all boards, show what is new or gone (about 10 seconds)
@@ -28,6 +29,7 @@ python3 jobs.py scan --source miHoYo      # read one board
 python3 jobs.py save miHoYo/8234 mihoyo-technical-designer   # keep the full text
 python3 jobs.py shortlist                 # rebuild SHORTLIST.md and show the closing dates
 python3 jobs.py sheet                     # write output/jobs.xlsx, every open internship that fits
+python3 jobs.py update                    # the same search, kept in the private database
 python3 jobs.py check                     # check the files and the private data rule
 python3 -m unittest                       # test the scripts, no network (skips the workbook without the package)
 ```
@@ -65,6 +67,59 @@ To add a job by hand, put it in the list in `data/found.json`. `company`, `title
   "posted": "2027-01-04", "closes": "2027-01-31", "pay": "$30 per hour", "text": "The words of the posting"}]
 ```
 
+### The private database
+
+`sheet` shows the open jobs of today. The database also keeps what you decided, and the material of each application. It is a folder **outside this repo**, because this repo is public. Every command refuses a path in here. A private Git repo is a good place for it.
+
+```sh
+export JOB_DATABASE=~/private/job-database           # or add --database PATH to each command
+mkdir -p "$JOB_DATABASE"
+cp templates/priorities.toml "$JOB_DATABASE/"        # then write your own levels
+.venv/bin/python jobs.py update                      # each morning, instead of `sheet`
+```
+
+| In the folder | Holds |
+| --- | --- |
+| `jobs.jsonl` | One job on each line, sorted by `id` |
+| `postings/` | The text of each posting |
+| `priorities.toml` | Your levels, the best one first |
+| `material/` | One folder for each application. No command deletes or overwrites a file there |
+| `job-database.xlsx`, `README.md` | Views, made again by each `update` and `mark`. Git can ignore the workbook |
+
+An example with invented jobs:
+
+```console
+$ python3 jobs.py update
+New: 2 jobs.
+  + 1 Games in Atlantis | Example Studio | Gameplay Intern | Atlantis | example-studio-gameplay-intern-3f9c21
+  + 4 Last | Sample Labs | Web Intern | Austin, TX | sample-labs-web-intern-b07d5e
+Closed: 1 job.
+In the next seven days:
+  2027-01-08  Example Studio, Gameplay Intern: last day to apply (new)
+
+$ python3 jobs.py mark gameplay preparing --note "Asks for a demo" --next "Finish the demo" --on 2027-01-06
+Example Studio, Gameplay Intern: new -> preparing
+Next: Finish the demo, on 2027-01-06
+material/2027-01-04-example-studio-gameplay-intern still needs:
+  - a PDF of the resume, such as resume.pdf
+  ...
+
+$ python3 jobs.py mark gameplay submitted --at 2027-01-06T21:30
+$ python3 jobs.py show gameplay
+$ python3 jobs.py check --database                   # the database in JOB_DATABASE, or add its path
+```
+
+- **What `update` changes.** For a known job only what the posting says: title, place, pay, link, dates, match, skills and rules. The status, the notes, the next step, the history and the material are yours.
+- **A job that left.** It stays in the file with `open` set to false. `new` and `interested` become `closed`, and get their status back when the job returns. A source that failed, also in part, closes no job.
+- **One job, one line.** A job keeps its line when its link or its source changes, with the rules of `sheet` for double jobs. In doubt it gets a new line.
+- **Statuses.** `new`, `interested`, `preparing`, `submitted`, `interview`, `offer`, `accepted`, `skipped`, `rejected`, `withdrawn` and `closed`. The first `update` takes them from `openings/`, where `found` becomes `interested`. Later runs do not read `openings/`.
+- **`mark`** takes the id, or a part of the company or the title when only one job has it. `--note` adds a remark, `--next` and `--on` set the next step and its day, and `--at` says when it happened. `skipped`, `rejected`, `withdrawn` and `closed` take the next step away.
+- **`preparing`** makes the folder with `posting.txt`, `answers.md`, `summary.md` and `interview.md`. **`submitted`** needs the time in `--at`, the posting, a PDF with the word resume or CV in its name, and your own words in the three pages. Otherwise it names what is missing and changes nothing.
+- **Priority.** The first level of `priorities.toml` that fits a job counts. A job with a word of the part `last`, or without a level, comes last. A changed file ranks every job again at the next `update`.
+- **Remote** is `yes` when the posting says that the work itself can be done remotely, `hybrid`, or `no`. A single remote day is `no`.
+- **The workbook.** *Best* holds the open jobs to decide about, *Next* what has a date, *Progress* every job from `preparing` on. *New* and *All* are the tables of `sheet`.
+- **An application made by hand.** Put its folder with an `application.toml` in `material/`. The next `update` connects it once to the job with the same link. Its status, next step, follow-up day and history go to the line, and the other fields to the part `application`.
+
 ### The big US studios
 
 For the big US studios, install [career-ops](https://github.com/career-ops-hq/career-ops) once, then scan (about 80 seconds):
@@ -78,6 +133,8 @@ CAREER_OPS_ROOT="$PWD" node ../tools/career-ops/scan.mjs
 Then open the sites under `by_hand` in `sources.toml`.
 
 ## Track a role
+
+`openings/` is the public shortlist. Real progress, answers and material belong in the private database.
 
 1. Read the posting on the company's own page. Save its text.
 2. Add `openings/<name>.toml`. Copy a file that exists.
