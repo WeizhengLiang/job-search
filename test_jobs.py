@@ -97,13 +97,59 @@ class Rules(unittest.TestCase):
             ("Asked in May. They hold ", "a blue permit."),
             ("The owner holds a blue\n", "permit for Atlantis."),
             ("The owner needs ", "no sponsor in Atlantis."),
-            ("The owner does not ", "need a sponsor."),
+            ("The owner does not need ", "a sponsor."),
             ("- Needs ", "no sponsor in Atlantis."),
             ("An Atlantis permit ", "meets this rule."),
             ("Will you require ", "sponsorship in Atlantis? No"),
             ("| May you legally work in Atlantis? ", "| Yes |"),
             ("requires_sponsorship: ", "false"),
             ("  work_permit: ", '"Atlantis"'),
+            # a point without a subject, and a few words between the subject and its verb
+            ("- Holds ", "an Atlantean work permit."),
+            ("- Currently holds ", "a blue permit."),
+            ("- Studies here. Has ", "a valid visa for Atlantis."),
+            ("The owner already holds ", "an Atlantean work permit."),
+            ("The owner, who holds ", "a blue permit, starts in May."),
+            ("I've got ", "a tourist visa."),
+            ("The owner lives in Atlantis and holds ", "a blue permit."),
+            ("- [x] Holds ", "a blue permit."),
+            ("The owner has ", "permission to work in Atlantis."),
+            ("## The owner\n\n- Studies here.\n- Needs ", "a visa for Atlantis."),
+            ("## The owner\n\n- Authorized ", "to work in Atlantis."),
+            ("## The owner\n\n### Papers\n\n- Atlantean ", "citizen."),
+            # work without a sponsor, in each tense
+            ("The owner can ", "work without sponsorship."),
+            ("- Can work without ", "a sponsor."),
+            ("The owner is able to ", "work in Atlantis without a visa."),
+            ("I won't need ", "a sponsor."),
+            ("I won’t need ", "a sponsor."),
+            ("I will not need ", "sponsorship now or later."),
+            ("The owner would never ", "require sponsorship."),
+            ("The owner no longer needs ", "a visa."),
+            ("- Will not need ", "a sponsor."),
+            ("The owner doesn't need to be ", "sponsored."),
+            ("The owner can start in May without ", "a sponsor."),
+            ("I will need ", "a sponsor in Atlantis."),
+            ("Sponsorship ", "isn't needed for Atlantis."),
+            # a question or a field with its answer
+            ("| Sponsorship ", "required? | No |"),
+            ("| Visa sponsorship ", "required | **No** |"),
+            ("Sponsorship ", "needed: no"),
+            ("| Sponsorship ", "| No |"),
+            ("| Sponsorship ", "| Not needed |"),
+            ("Sponsorship ", "required (no)"),
+            ("Will you require ", "sponsorship for a status (e.g., a blue visa)?\n\n> No"),
+            ("Do you hold a work permit? ", "Yes"),
+            ("Are you a citizen of Atlantis? ", "No"),
+            # a sentence that goes on in the next line
+            ("- The owner holds a\n", "  work permit for Atlantis."),
+            ("- The owner holds an\n", "  Atlantean work permit."),
+            ("> The owner holds a\n", ">  work permit for Atlantis."),
+            ("# The owner holds a\n", "# work permit for Atlantis."),
+            ("The owner holds a ", "**blue** permit."),
+            # "if" belongs to another part of the sentence
+            ("If asked, the owner holds ", "a blue permit."),
+            ("If asked, you hold ", "a blue permit."),
         )
         postings = (
             'open_points = ["Gives no sponsorship."]',
@@ -114,15 +160,48 @@ class Rules(unittest.TestCase):
             "Ask whether the owner needs a sponsor. Students can work in Atlantis on a visa.",
             "The owner reads the rule about sponsorship and answers the question about work permits.",
             "| Permission to work, sponsorship | Owner answers |",
+            "Only apply if you are authorized to work without sponsorship.",
+            "Apply only if you live in Atlantis, and you are authorized to work there.",
+            "Do not apply unless you hold a work permit.",
+            "Apply only if, by May, you are authorized to work in Atlantis.",
+            "Apply when you hold a work permit, or as long as you are authorized to work in Atlantis.",
+            "Applicants who\nhave a visa or\nneed no sponsor can apply.",
+            "The form requires that you are authorized to work in Atlantis.",
+            "You must be able to work without sponsorship. Applicants need no sponsor.",
+            "- Must be able to work without sponsorship.",
+            "Ask whether\nthe owner needs a sponsor.",
+            "Does the owner need a sponsor?",
+            "The owner can work in Atlantis, but the posting gives no sponsorship.",
+            "The owner has four openings without sponsorship and a visa question.",
+            "| Sponsorship offered? | No |",
+            "| Sponsorship required? | Owner answers |",
+            "| Authorized to work in Atlantis | Owner answers |",
+            "Sponsorship required? Yes / No",
+            "You must be authorized to work in Atlantis: no sponsorship.",
+        )
+        # In a file of `openings/`, words without a subject are about the posting
+        openings = (
+            'open_points = ["Requires a work permit."]',
+            "".join(('open_points = ["Needs ', 'a work permit for Atlantis."]')),
+            'open_points = ["Sponsorship: no."]',
+            "".join(('open_points = ["Work permit required: ', 'yes."]')),
+            'open_points = ["Has a citizenship requirement.", "Has no visa sponsorship."]',
+            'open_points = ["Only apply if you are authorized to work without sponsorship."]',
         )
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "note.md"
-            for text in map("".join, owner):
-                path.write_text(text)
-                self.assertEqual(len(jobs.private_data([path])), 1, text)
-            for text in postings:
-                path.write_text(text)
-                self.assertEqual(jobs.private_data([path]), [], text)
+            note, opening = Path(folder) / "note.md", Path(folder) / "openings/x.toml"
+            opening.parent.mkdir()
+            for path, texts, count in ((note, map("".join, owner), 1), (note, postings, 0), (opening, openings, 0),
+                                       (opening, ("".join(("The owner holds ", "a blue permit.")), "".join(("- Holds ", "a blue permit."))), 1)):
+                for text in texts:
+                    with self.subTest(text, file=path.name):
+                        path.write_text(text)
+                        self.assertEqual(len(jobs.private_data([path])), count)
+
+    def test_saved_postings_say_nothing_about_the_owner(self):
+        for path in sorted((jobs.ROOT / "jds").glob("*.txt")):
+            with self.subTest(path.name):
+                self.assertFalse(jobs.names_papers(path.read_text(encoding="utf-8"), posting=True))
 
     def test_table_puts_the_first_deadline_on_top(self):
         base = dict(company="C", place="P", url="u", status="found", checked=date(2026, 1, 1), fit="f")
