@@ -43,7 +43,7 @@ def greenhouse(s):
     return [posting(j["id"], j["title"], j["location"]["name"], j["absolute_url"], j.get("content")) for j in jobs]
 
 
-def mihoyo(s):
+def mihoyo(s, ask=ask):
     api, found, page = "https://ats.openout.mihoyo.com/ats-portal/v1/job", [], 1
     while True:
         body = {"pageNo": page, "pageSize": 100, "channelDetailIds": [1], "hireType": 1}
@@ -196,7 +196,40 @@ def problems(root=ROOT):
     for s in load(root)["source"]:
         if s["kind"] not in READERS:
             found.append(f"sources.toml: {s['name']} has an unknown kind")
+    return found + found_problems(root)
+
+
+def found_problems(root=ROOT):
+    """Check data/found.json, the jobs that a person or a search found by hand."""
+    path = root / "data/found.json"
+    if not path.exists():
+        return []
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as error:
+        return [f"data/found.json: not JSON: {error}"]
+    if not isinstance(rows, list):
+        return ["data/found.json: must be a list"]
+    found, need, may = [], ("company", "title", "place", "url"), ("posted", "closes", "pay", "text")
+    for n, row in enumerate(rows, 1):
+        name = f"data/found.json, job {n}"
+        if not isinstance(row, dict):
+            found.append(f"{name}: must be an object")
+            continue
+        found += [f"{name}: {k} is missing" for k in need if not row.get(k)]
+        found += [f"{name}: {k} is not a known field" for k in sorted(row.keys() - {*need, *may})]
+        found += [f"{name}: {k} must be text" for k in (*need, *may) if k in row and not isinstance(row[k], str)]
+        found += [f"{name}: {k} must be a date such as 2027-01-31" for k in ("posted", "closes") if isinstance(row.get(k), str) and not is_day(row[k])]
+        if isinstance(row.get("url"), str) and not re.match(r"https?://", row["url"]):
+            found.append(f"{name}: url must start with https://")
     return found
+
+
+def is_day(text):
+    try:
+        return date.fromisoformat(text).isoformat() == text
+    except ValueError:
+        return False
 
 
 def private_data(files):
@@ -220,6 +253,11 @@ def check(args):
     return 1 if found else 0
 
 
+def make_sheet(args):
+    import sheet  # only this command needs a package
+    return sheet.run(ROOT)
+
+
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__)
     sub = cli.add_subparsers(required=True)
@@ -233,6 +271,7 @@ def main(argv=None):
     p.set_defaults(run=save)
     sub.add_parser("shortlist", help="write SHORTLIST.md and show the closing dates").set_defaults(run=shortlist)
     sub.add_parser("check", help="check the openings, the sources and the private data rule").set_defaults(run=check)
+    sub.add_parser("sheet", help="write output/jobs.xlsx, every open internship that fits").set_defaults(run=make_sheet)
     args = cli.parse_args(argv)
     return args.run(args)
 

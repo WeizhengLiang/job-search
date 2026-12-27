@@ -8,7 +8,9 @@ The goal is a job offer, first for Summer 2027.
 | --- | --- |
 | `SHORTLIST.md` | The page to read first. Made from `openings/` |
 | `openings/*.toml` | One file for each role: place, pay, closing date, status, why it fits, open points |
-| `sources.toml` | The boards that the scan reads, the title rules, and the sites that a person must open |
+| `sources.toml` | The boards that `scan` and `sheet` read, the rules for titles and places, and the sites that a person must open |
+| `sheet.py`, `skills.example.toml` | The code of `jobs.py sheet`, and the form of `skills.toml` |
+| `data/found.json` | Jobs that a person or a search found by hand. `sheet` shows them too |
 | `portals.yml`, `config/`, `cv.md` | Settings for `career-ops`, which reads the big US studios |
 | `data/postings.json` | Every posting that a scan kept, with the first and last day it was seen |
 | `jds/` | The saved text of postings |
@@ -18,16 +20,49 @@ The goal is a job offer, first for Summer 2027.
 
 ## Find jobs
 
-Python 3.11 or later, no packages.
+Python 3.11 or later. Only `sheet` needs a package.
 
 ```sh
 python3 jobs.py scan                      # read all boards, show what is new or gone (about 10 seconds)
 python3 jobs.py scan --source miHoYo      # read one board
 python3 jobs.py save miHoYo/8234 mihoyo-technical-designer   # keep the full text
 python3 jobs.py shortlist                 # rebuild SHORTLIST.md and show the closing dates
+python3 jobs.py sheet                     # write output/jobs.xlsx, every open internship that fits
 python3 jobs.py check                     # check the files and the private data rule
-python3 -m unittest                       # test the script, no network
+python3 -m unittest                       # test the scripts, no network (skips the workbook without the package)
 ```
+
+### The spreadsheet
+
+Prepare it once:
+
+```sh
+python3 -m venv .venv                                # a place for the package
+.venv/bin/python -m pip install -r requirements.txt
+cp skills.example.toml skills.toml                   # then write your own skills
+```
+
+Then run this each morning and open `output/jobs.xlsx`:
+
+```sh
+.venv/bin/python jobs.py sheet
+```
+
+- **New** holds the jobs of the last 14 days, **All** holds every open job, and **How to read** explains the columns. The newest job is on top.
+- It reads every source and board in `sources.toml` and every job in `data/found.json`, and keeps the summer internships in the United States with a title that fits. The rules are under `[sheet]`.
+- It joins double jobs, then reads each posting on the company's own page. When a page gives no text, Match says `text not read`. A job that its company no longer shows is left out.
+- It prints how many jobs it read, kept, scored and could not read. A line `FAILED` names a source that did not answer twice. The other sources still count, and the command then ends with code 1.
+- The first run takes up to 15 minutes. What it read stays in `data/cache/`, so a second run on the same day reads only the two lists and what is new. When time runs out, run it again. Delete `data/cache/` to read everything again.
+- Git ignores `skills.toml`, `data/cache/` and `output/`.
+
+To add a job by hand, put it in the list in `data/found.json`. `company`, `title`, `place` and `url` are needed, the rest is optional:
+
+```json
+[{"company": "Example Studio", "title": "Tools Intern", "place": "Austin, TX", "url": "https://example.com/jobs/1",
+  "posted": "2027-01-04", "closes": "2027-01-31", "pay": "$30 per hour", "text": "The words of the posting"}]
+```
+
+### The big US studios
 
 For the big US studios, install [career-ops](https://github.com/career-ops-hq/career-ops) once, then scan (about 80 seconds):
 
@@ -50,5 +85,5 @@ Then open the sites under `by_hand` in `sources.toml`.
 
 - The owner sends every application and every message.
 - Contact details, the transcript, letters and ID numbers never enter Git. `.gitignore` and `check` guard this rule.
-- The scan uses only open addresses, gives its own name, and stops when a site refuses it.
+- `scan` and `sheet` use only open addresses, give their own name, and stop when a site refuses them. They never read LinkedIn, Indeed, Handshake or a page behind a login.
 - Career facts live in `career-library`. The resume is built in `resume`. This repo links to both and copies neither, except `cv.md`, which `scripts/cv_from_resume.py` makes.

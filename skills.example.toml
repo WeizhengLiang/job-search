@@ -1,0 +1,29 @@
+# The form of skills.toml, which `python3 jobs.py sheet` needs. These five skills are invented.
+# Copy this file to skills.toml and write your own skills. Git ignores skills.toml, so it stays on your computer.
+# pattern: a regular expression. Capital and small letters count the same.
+# "Go", "Swift" and "Unity" count only where the text means the technology, so `\bgo\b` is a safe pattern.
+
+[[skill]]
+name = "Example engine"
+pattern = 'example engine|exeng'
+level = 1        # 1 known well, 0.5 used once, 0 not known
+
+[[skill]]
+name = "Samplescript"
+pattern = 'samplescript'
+level = 1
+
+[[skill]]
+name = "Mockbase"
+pattern = 'mock ?base'
+level = 0.5
+
+[[skill]]
+name = "Placeholder UI"
+pattern = 'placeholder ui|\bphui\b'
+level = 0
+
+[[skill]]
+name = "Dummy shaders"
+pattern = 'dummy shad(er|ing)'
+level = 0

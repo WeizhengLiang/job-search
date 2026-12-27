@@ -18,15 +18,19 @@ Facts that cost time to learn. Add a line with a date when a search teaches some
 - SimplyHired and Indeed have the same owner, so they show many of the same jobs.
 - Aggregators such as ZipRecruiter, WonderCV and 牛客 mix old and new posts. Confirm every posting on the company's own page.
 - Deadlines are short. Roto was open from November 25 to December 31.
+- Jam City, Skydance and Theorycraft Games use Lever, not Greenhouse or Ashby. (2026-12-27)
 
 ## How sites behave
 
 - miHoYo publishes all student jobs through an open address. Its class of 2028 program is called 早鸟专项.
 - Feishu boards (Lilith, Papergames, Moonton) answer only clients that look like a normal browser. The scan does not disguise itself, so a person opens them. career-ops has a Feishu reader that sends a browser name. Do not use it.
 - Hypergryph (Moka) blocks automated visits. Do not work around it.
-- Workday answers "too many requests" after a few quick calls. Do not repeat career-ops scans quickly.
+- Workday answers "too many requests" after a few quick calls. Do not repeat career-ops scans quickly. It counts the visits to all companies together, so `sheet` reads all of Workday one page at a time. (2026-12-27)
 - A board that returns nothing is treated as a failure, because an empty answer usually means that the board moved.
 - Links such as go.vansh.nyc hide the real page. Save the final address.
+- The pages of TikTok, ByteDance, Amazon, IBM, Siemens and most Oracle and UltiPro sites hold no `JobPosting` data. `sheet` shows "text not read" for them, so a person opens them. (2026-12-27)
+- A Greenhouse deadline of January 7 at 00:00 ends on January 6. The text of the Duolingo posting says so too. (2026-12-27)
+- "Applications are accepted at least until" a date is not a closing date. NVIDIA writes this. (2026-12-27)
 
 ## Applying
 
