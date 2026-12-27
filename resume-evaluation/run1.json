@@ -1,0 +1,165 @@
+{
+  "software": {
+    "scores": {
+      "open_source": {"score": 6, "max": 35, "evidence": "No merged pull requests to other people's repositories were found. The GitHub data lists 13 repositories: 12 are self_project type and one (melee-combat-system) has 2 contributors. All have 0 stars. Agent Kit is public and linked, but it is a personal repository, so the 5-10 band applies."},
+      "self_projects": {"score": 21, "max": 30, "evidence": "Doodle Cards is a real-time multiplayer game with a rejoin protocol on WebSockets, nine Svelte state modules, 24 screens loaded on demand and 130 tests for disconnects and rejoins. It has an overview link. All Good Things adds CSV import/export and a tool to jump to any of 402 steps in Unity. Agent Kit automates issue-to-CI work. No user numbers are given, and Agent Kit was used only on two personal projects."},
+      "production": {"score": 17, "max": 25, "evidence": "Co-founder at Masterworks Studios (Jul-Dec 2026) with measured work: a test battle save cut from 61,909 to 13,180 bytes, and autosave at 0.86 ms p99 on the game thread across 1,500 samples. Figures come from test and reference battles, not from live users. The Shanghai Bamboo internship (Aug 2023-Feb 2024) counts as experience but has no description."},
+      "technical_skills": {"score": 8, "max": 10, "evidence": "TypeScript, Python and C# are each backed by a bullet, across web real-time, .NET 8 threading, Unity tools and test automation. Problem solving shows in deterministic replay with divergence checks and the round-timer fix. C++ and Docker are listed with no supporting bullet."},
+      "ai_fluency": {"score": 7, "max": 10, "evidence": "Built a Python regression suite for coding agents: each trial starts from the code before a past merged change, in an isolated Git worktree, and is checked against that change's tests and previously passing tests. Agent Kit takes a GitHub issue through implementation, review and CI with Claude Code and Codex. The resume gives no pass rates, model choices or cost data, so it stays below the high band."}
+    },
+    "bonus_points": {"items": {
+      "gsoc": {"points": 0, "evidence": "No Google Summer of Code participation is stated."},
+      "girl_script": {"points": 0, "evidence": "No Girl Script Summer of Code participation is stated."},
+      "orchestrate": {"rank": null, "points": 0, "evidence": "No HackerRank Orchestrate award or rank is stated."},
+      "founder": {"points": 4, "evidence": "Masterworks Studios, Co-founder & Technical Designer, Jul-Dec 2026, with measured engineering work. The period is six months and no release or users are stated."},
+      "early_engineer": {"points": 0, "evidence": "No team size or early-engineer position is stated. The co-founder role is already counted under founder."},
+      "portfolio": {"points": 0, "evidence": "No personal portfolio website is linked. A GitHub profile does not qualify under the strict bonus rules."},
+      "linkedin": {"points": 1, "evidence": "https://www.linkedin.com/in/weizhengliang/"},
+      "technical_blogs": {"points": 0, "evidence": "No blog data is provided."}
+    }},
+    "deductions": {"total": 2, "reasons": "Agent Kit has a GitHub link but no live demo (-2). Doodle Cards and All Good Things each have a URL, so no deduction. The all-self_project deduction does not apply because one repository is open_source type."},
+    "key_strengths": [
+      "Real-time multiplayer engineering with reconnect handling and 130 tests",
+      "Measured performance work: 79% smaller test save and 0.86 ms p99 autosave time",
+      "Regression testing of coding agents in isolated Git worktrees",
+      "Co-founder experience with hands-on .NET 8 engineering"
+    ],
+    "areas_for_improvement": [
+      "Contribute merged pull requests to other people's projects; none were found.",
+      "Describe the Shanghai Bamboo internship, which has no bullet.",
+      "Show adoption or outcomes for Agent Kit and Doodle Cards, such as users, sessions or pass rates."
+    ]
+  },
+  "ai": {
+    "scores": {
+      "open_source": {"score": 6, "max": 35, "evidence": "No merged pull requests to other people's repositories were found. The GitHub data lists 13 repositories: 12 are self_project type and one (melee-combat-system) has 2 contributors. All have 0 stars. Agent Kit is public and linked, but it is a personal repository, so the 5-10 band applies."},
+      "self_projects": {"score": 19, "max": 30, "evidence": "Agent Kit has a harness that gives AI reviewers clean and defective patches, an issue-to-CI workflow and merge controls. It has a GitHub link, 0 stars and use on two personal projects. Masterworks of Horror adds two-play lookahead search, a game link and an IEEE Conference on Games demo invitation. The personal finance agent is one line about running an existing agent, with no link and no detail."},
+      "production": {"score": 17, "max": 25, "evidence": "Co-founder at Masterworks Studios (Jul-Dec 2026). Built coding-agent benchmarks from past merged changes, an independent grader, a transcript scanner and a precision/recall checker, with 329 tests across seven Python suites. Also ran the studio's C# combat simulation on Linux. The work is internal tooling, and no results, users or release are stated. This is the only work entry."},
+      "technical_skills": {"score": 8, "max": 10, "evidence": "Python depth is well supported by benchmark, grader, scanner and checker work. C# and Linux appear in the combat simulation bullet, and search appears in the game bots. TypeScript and C++ are listed with no supporting bullet."},
+      "ai_fluency": {"score": 9, "max": 10, "evidence": "Substantive evaluation system for LLM coding agents: fail-to-pass tasks from merged changes, fresh worktrees, independent grading, pass@1, pass^3, token use and runtime. The Claude transcript scanner requires a line number and quotation for each finding and limits spending per call. A checker reports precision, recall and agreement across repeated scans. The missing point is for results: no measured score or resulting decision is given."}
+    },
+    "bonus_points": {"items": {
+      "gsoc": {"points": 0, "evidence": "No Google Summer of Code participation is stated."},
+      "girl_script": {"points": 0, "evidence": "No Girl Script Summer of Code participation is stated."},
+      "orchestrate": {"rank": null, "points": 0, "evidence": "No HackerRank Orchestrate award or rank is stated."},
+      "founder": {"points": 4, "evidence": "Masterworks Studios, Co-founder & Technical Designer, Jul-Dec 2026, with six engineering bullets. The period is six months and no release or users are stated."},
+      "early_engineer": {"points": 0, "evidence": "No team size or early-engineer position is stated. The co-founder role is already counted under founder."},
+      "portfolio": {"points": 0, "evidence": "No personal portfolio website is linked. A GitHub profile does not qualify under the strict bonus rules."},
+      "linkedin": {"points": 1, "evidence": "https://www.linkedin.com/in/weizhengliang/"},
+      "technical_blogs": {"points": 0, "evidence": "No blog data is provided."}
+    }},
+    "deductions": {"total": 5, "reasons": "Personal finance agent has no link (-3). Agent Kit has a GitHub link but no live demo (-2). Masterworks of Horror has a game page, so no deduction. The all-self_project deduction does not apply because one repository is open_source type."},
+    "key_strengths": [
+      "Evaluation design for LLM coding agents with pass@1, pass^3 and independent grading",
+      "Reliability controls: required quotations, spending limits per call and bounded automated fixes",
+      "Precision and recall reporting by error category for a model-based scanner",
+      "Strong test discipline: 329 tests across seven Python suites",
+      "Co-founder experience with hands-on tool building"
+    ],
+    "areas_for_improvement": [
+      "Report results: number of tasks, pass rates, precision, recall, and what changed because of them.",
+      "Contribute merged pull requests to other people's projects; none were found.",
+      "Remove the personal finance agent or support it with a link and implementation detail."
+    ]
+  },
+  "gameplay": {
+    "scores": {
+      "open_source": {"score": 5, "max": 35, "evidence": "No merged pull requests to other people's repositories were found. The GitHub data lists 13 repositories: 12 are self_project type and one C# repository (melee-combat-system) has 2 contributors. All have 0 stars. The resume links the profile but describes no public repository, so the bottom of the 5-10 band applies."},
+      "self_projects": {"score": 22, "max": 30, "evidence": "All Good Things is a webcam dance game with a Unity C# sequencer that coordinated poses, animation, dialogue and music across 402 steps in 66 rounds. It was shown at an expo and won a team Audience Choice award. Masterworks of Horror has two-play lookahead bots, a game page and an IEEE Conference on Games demo invitation. Doodle Cards adds developer tools and projectile pooling work. No player numbers or performance figures are given."},
+      "production": {"score": 14, "max": 25, "evidence": "Co-founder at Masterworks Studios (Jul-Dec 2026): turn order, movement and card effects for a hex-grid RPG in C# and .NET, with a Godot preview simulated on a copy of the battle. No release, users or measurements are stated. The Shanghai Bamboo internship (Aug 2023-Feb 2024) counts as experience but has no description."},
+      "technical_skills": {"score": 7, "max": 10, "evidence": "C# is well supported across Unity, Godot and .NET, with Wwise timing and search for bots. C++ is supported only by an unnamed Unreal coursework project, and FishNet and TypeScript have no supporting bullet. Course grades were ignored as the rules require."},
+      "ai_fluency": {"score": 3, "max": 10, "evidence": "All Good Things integrates webcam pose detection and separates it from Wwise beat timing, which is a real integration decision. The resume does not describe the pose model, its accuracy or its failure handling. The bots use lookahead search, not a learned model. The GitHub data lists agent-kit, but the resume does not describe it."}
+    },
+    "bonus_points": {"items": {
+      "gsoc": {"points": 0, "evidence": "No Google Summer of Code participation is stated."},
+      "girl_script": {"points": 0, "evidence": "No Girl Script Summer of Code participation is stated."},
+      "orchestrate": {"rank": null, "points": 0, "evidence": "No HackerRank Orchestrate award or rank is stated."},
+      "founder": {"points": 4, "evidence": "Masterworks Studios, Co-founder & Technical Designer, Jul-Dec 2026, with core combat systems implemented. The period is six months and no release or users are stated."},
+      "early_engineer": {"points": 0, "evidence": "No team size or early-engineer position is stated. The co-founder role is already counted under founder."},
+      "portfolio": {"points": 0, "evidence": "No personal portfolio website is linked. A GitHub profile does not qualify under the strict bonus rules."},
+      "linkedin": {"points": 1, "evidence": "https://www.linkedin.com/in/weizhengliang/"},
+      "technical_blogs": {"points": 0, "evidence": "No blog data is provided."}
+    }},
+    "deductions": {"total": 0, "reasons": "No deduction. Each named project has a URL: a team page, a game overview and a game page. None is a simple tutorial project. The all-self_project deduction does not apply because one repository is open_source type."},
+    "key_strengths": [
+      "Unity C# sequencer that ran a 402-step expo show",
+      "Clear separation of input detection from music timing",
+      "Combat rules and side-effect-free card previews in C# and .NET",
+      "Game AI with two-play lookahead and an IEEE Conference on Games demo invitation",
+      "Co-founder experience"
+    ],
+    "areas_for_improvement": [
+      "Show C++ in a named project with a bullet; it is now only a skill and an unnamed coursework item.",
+      "Describe the Shanghai Bamboo internship, which has no bullet.",
+      "Contribute merged pull requests to other people's projects, and add measured results such as frame time or player counts."
+    ]
+  },
+  "technical-design": {
+    "scores": {
+      "open_source": {"score": 5, "max": 35, "evidence": "No merged pull requests to other people's repositories were found. The GitHub data lists 13 repositories: 12 are self_project type and one C# repository (melee-combat-system) has 2 contributors. All have 0 stars. The resume links the profile but describes no public repository, so the bottom of the 5-10 band applies."},
+      "self_projects": {"score": 22, "max": 30, "evidence": "Five projects across Unreal, Unity and web. Final Spark has a linked web prototype, a design lab with in-place Google Sheet reload and a drag-and-drop editor. All Good Things has a sequencer, a practice loop and a team Audience Choice award. Masterworks of Horror has a game page, reliable replays, lookahead bots and an IEEE demo invitation. Fly Me 2 the Stars has a UE5 photo mode but no link. Technical depth per project is brief, and no player numbers are given."},
+      "production": {"score": 11, "max": 25, "evidence": "Co-founder at Masterworks Studios (Jul-Dec 2026) with one bullet, about extending the enemy-intent system. The Shanghai Bamboo internship (Aug 2023-Feb 2024) counts as experience but has no description. Two roles exist, but the text shows little production work."},
+      "technical_skills": {"score": 7, "max": 10, "evidence": "C++ and Blueprints in Unreal Engine 5, Unity tools, spreadsheet-driven data and an editor for designers are supported by bullets. Breadth is good. TypeScript, Svelte, Bun, WebSockets, FishNet, Wwise and GDScript are listed without a bullet that names them."},
+      "ai_fluency": {"score": 2, "max": 10, "evidence": "The only related items are a webcam dance game that responds when the camera recognizes a pose, and bots with two-play lookahead. The resume gives no model, evaluation or reliability detail. The GitHub data lists agent-kit, but the resume does not describe it."}
+    },
+    "bonus_points": {"items": {
+      "gsoc": {"points": 0, "evidence": "No Google Summer of Code participation is stated."},
+      "girl_script": {"points": 0, "evidence": "No Girl Script Summer of Code participation is stated."},
+      "orchestrate": {"rank": null, "points": 0, "evidence": "No HackerRank Orchestrate award or rank is stated."},
+      "founder": {"points": 3, "evidence": "Masterworks Studios, Co-founder & Technical Designer, Jul-Dec 2026. The minimum founder value applies because one bullet supports the role."},
+      "early_engineer": {"points": 0, "evidence": "No team size or early-engineer position is stated. The co-founder role is already counted under founder."},
+      "portfolio": {"points": 0, "evidence": "No personal portfolio website is linked. A GitHub profile and a project prototype page do not qualify under the strict bonus rules."},
+      "linkedin": {"points": 1, "evidence": "https://www.linkedin.com/in/weizhengliang/"},
+      "technical_blogs": {"points": 0, "evidence": "No blog data is provided."}
+    }},
+    "deductions": {"total": 3, "reasons": "Fly Me 2 the Stars has no link (-3). The other four projects each have a URL. The all-self_project deduction does not apply because one repository is open_source type."},
+    "key_strengths": [
+      "Tools that let designers edit, reload and compare without code",
+      "Working range across Unreal Engine 5, Unity and web prototypes",
+      "Player-paced systems in story, dance and practice features",
+      "Recognition: a team Audience Choice award and an IEEE Conference on Games demo invitation"
+    ],
+    "areas_for_improvement": [
+      "Expand the professional section: one co-founder bullet and an internship with no description.",
+      "Add a link or video for Fly Me 2 the Stars, the only Unreal project.",
+      "Contribute merged pull requests to other people's projects; none were found."
+    ]
+  },
+  "riot": [
+    {"qualification": "Required: Graduating in the 2026 or 2027 academic year studying Computer Science, Engineering, or Technology related field", "status": "partly", "evidence": "\"University of Southern California M.S. in Game Design and Development Expected May 2028\" and \"B.A. in Computer Science Jan 2024\". The field fits. May 2028 is inside the 2027-28 academic year, but it fails if Riot means the year that ends in 2027."},
+    {"qualification": "Required: Completed courses or related work experience in data structures and algorithms", "status": "partly", "evidence": "\"Rutgers University–New Brunswick B.A. in Computer Science\" implies it. No line names a data structures or algorithms course."},
+    {"qualification": "Required: Coding experience using C++ and Blueprints in Unreal Engine", "status": "met", "evidence": "\"Built a photo mode in Unreal Engine 5 with C++ and Blueprints for a space exploration story.\""},
+    {"qualification": "Required: Deep gameplay experience with League of Legends or TFT", "status": "missing", "evidence": "No line mentions League of Legends or TFT."},
+    {"qualification": "Required: Experience collaborating through testing, tuning, and partnering with designers, engineers, and artists to reach player experience goal", "status": "partly", "evidence": "\"Worked with choreographers on tools to edit timing in a spreadsheet and test any of 402 steps in Unity.\" and \"Designers could edit a Google Sheet, reload it in place and replay the same battle to compare.\" Partnering is clear. No line shows a playtest that led to a tuning change."},
+    {"qualification": "Required: Available to work full-time hours for the 12 week internship duration", "status": "partly", "evidence": "The header says \"SUMMER 2027\". Full-time availability for 12 weeks is not stated."},
+    {"qualification": "Required: Minimum GPA of 3.0", "status": "missing", "evidence": "No GPA is on the resume."},
+    {"qualification": "Desired: Unreal or Game Engine experience, specifically with building character abilities", "status": "partly", "evidence": "Engine experience is clear: \"Built a photo mode in Unreal Engine 5 with C++ and Blueprints\". The nearest combat line is \"Extended the enemy-intent system so that enemies keep their planned target.\" No line shows a character ability."},
+    {"qualification": "Desired: Experience working in data-driven setups such as spreadsheets, scripts, config tables", "status": "met", "evidence": "\"Moved dialogue and its triggers into Google Sheets, so scenes could change without a C++ rebuild.\" and \"Designers could edit a Google Sheet, reload it in place and replay the same battle to compare.\""},
+    {"qualification": "Desired: Experience reading, modifying, and improving code or Blueprints built by others", "status": "partly", "evidence": "\"Extended the enemy-intent system so that enemies keep their planned target.\" The line does not say that another person wrote the original system."},
+    {"qualification": "Desired: Demonstrated understanding of animation timing, hit impact, and incorporating player feedback", "status": "partly", "evidence": "Timing: \"A player can release a pose as soon as the camera recognizes it while the music sets the pace of the next move.\" Feel: \"Added haptic feedback\". No line shows hit impact or a change made from player feedback, although the headline says \"player feedback\"."},
+    {"qualification": "Desired: Demonstrated experience creating a prototype, mod, or school project that shows your design and implementation experience", "status": "met", "evidence": "Final Spark (\"Web prototype\", MFA thesis), Fly Me 2 the Stars (USC, team of 2) and Masterworks of Horror (USC Advanced Games Project, game link)."},
+    {"qualification": "Desired: Experience playing Ranked League of Legends or TFT", "status": "missing", "evidence": "No line mentions ranked play."}
+  ],
+  "reader": {
+    "software": {
+      "strongest": "Cut a test battle save from 61,909 to 13,180 bytes (79% smaller) by storing the authored setup, random seed and inputs instead of battle state.",
+      "weakest": "Shanghai Bamboo · Software Engineer Intern Aug 2023 – Feb 2024",
+      "change": "Add one non-confidential line under the Shanghai Bamboo internship with the stack and the type of work. It is the only role titled software engineer, and it is blank."
+    },
+    "ai": {
+      "strongest": "Ran each attempt in a fresh Git worktree. An independent grader applied the reference tests, so a patch could pass AI review and still fail for breaking existing behavior.",
+      "weakest": "Run a private NanoClaw agent in Docker for personal finance tasks.",
+      "change": "Put one real result in the pass@1 bullet: number of tasks, the score, and the decision it caused. The resume describes many measurements and reports none of their values."
+    },
+    "gameplay": {
+      "strongest": "Proposed and built a Unity sequencer in C# for a webcam dance game. It coordinated poses, animation, dialogue and music across an expo show of 402 steps in 66 rounds.",
+      "weakest": "Reclaimed pooled projectiles when animations stopped early and redrew trails every third frame, with a final update at the point of impact.",
+      "change": "Replace the weakest bullet with a named C++ gameplay project. C++ now appears only in the skills list and as \"Unreal Engine project in C++\" under coursework."
+    },
+    "technical-design": {
+      "strongest": "Built a photo mode in Unreal Engine 5 with C++ and Blueprints for a space exploration story. Adjusting the exposure reveals hidden objects, and each photo records the discovery it shows.",
+      "weakest": "Weighted lead changes and rank shifts so a comeback could win Play of the Game over a larger point gain.",
+      "change": "Replace the weakest bullet with one playtest story: what players did, what was tuned, and what changed. The headline promises \"player feedback\", but no bullet shows it."
+    }
+  }
+}

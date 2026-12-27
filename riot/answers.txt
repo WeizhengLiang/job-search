@@ -1,0 +1,37 @@
+1. WHY RIOT (229 of 255 characters)
+
+I have played League since about 2013, and ARAM: Mayhem is what I play most now. I love its world, but I rarely feel it inside a match. I want to help close that gap, by designing the mechanics and building the tools behind them.
+
+
+2. WHY TECHNICAL GAME DESIGN
+
+I first wanted to be an actor, in theater and in film. For practical reasons, I studied computer science instead, but I never lost my passion for creative work. Games are where the two meet.
+
+I came to USC for a master's in computer science. Three of my first five classes were about game design, production and story, and they brought that passion back. So I moved to Game Design and Development. I did not leave engineering. I chose where to use it.
+
+Technical game design lets me do both. For a webcam dance game, I built a Unity sequencer so choreographers could edit timing in a spreadsheet and test any of 402 steps against the music. They could try an idea without waiting for me. In a two-person Unreal game, using C++ and Blueprints, I made the story wait for the player. The dialogue moves on when they enter orbit or photograph a discovery.
+
+I want to build both the tool and the mechanic, on a game that people play every day.
+
+
+3. LEAGUE DESIGN QUESTION
+
+LARGE PROBLEM: Runeterra's world does not reach the match.
+
+I know this world from cinematics, champion designs and ability kits. Inside a match, it almost never changes a decision I make. New modes are fun, and ARAM: Mayhem is the one I play most. But when I only see the same pattern, a mode is over for me, even with new rules.
+
+League has tried to give players a side. In the God-King Garen and Darius event, we picked one, and the winners got rewards. But the fight on the map stayed the same. So what?
+
+My recommendation is a living front in ARAM: Mayhem.
+
+1. Two regions fight over the bridge, for example Demacia and Noxus. You pledge to one of them for the season.
+2. Champions tied to that war can be offered a bond augment. Garen fighting for Demacia gets one. Garen fighting for Noxus gets a different one, because he now faces his own home.
+3. Match results move the front. When the bridge changes hands, the bonds on offer change for everyone.
+
+The biggest risk is fairness. So the front changes the options, never the power, and both teams get offers of equal strength. I would start small: two regions, two weeks, and a few bonds in a data table that designers can edit. Then I would check whether players pick the bonds, whether they know who holds the bridge, and whether they come back after the first week.
+
+SMALL PROBLEM: There is no easy way to ask teammates for advice.
+
+In Mayhem, I often ask my teammates which augment I should take. When I take their idea, that is teamwork. When I say no and give a reason, that is teamwork too. The trouble is silence, or advice that nobody asked for. People hate to be taught how to play, but they accept a strange choice more easily when they know the reason.
+
+I would add an Ask button to the augment screen. Teammates tap the card they like. I take it, or I answer with one tap: "it fits my build", "I have a plan" or "it's fun". Advice comes only when I invite it. The mode is fast, so I would allow one question for each choice to keep the noise down. I would test how often teammates answer, and whether those matches have fewer chat reports.

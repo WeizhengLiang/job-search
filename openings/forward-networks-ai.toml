@@ -1,0 +1,11 @@
+company = "Forward Networks"
+role = "AI Engineering Intern"
+place = "Santa Clara"
+pay = "$40/h"
+url = "https://job-boards.greenhouse.io/forwardnetworks/jobs/8228732003"
+status = "found"
+checked = 2026-12-24
+resume = "ai"
+order = 10
+fit = "Accepts master's students. Prefers people who built an evaluation harness or benchmark."
+open_points = ["Degree in Computer Science or related, or equivalent experience."]

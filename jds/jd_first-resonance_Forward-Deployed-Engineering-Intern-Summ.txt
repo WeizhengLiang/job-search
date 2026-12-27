@@ -1,0 +1,49 @@
+Forward Deployed Engineering Intern (Summer 2027)
+https://jobs.ashbyhq.com/first-resonance/465193ff-26d7-41d1-8202-2b4ecb22ad0a
+
+Location: you must be Los Angeles based to be considered for this role.
+Export control requirement: This position requires access to technical data subject to the International Traffic in Arms Regulations (ITAR). To comply with ITAR, applicants must be U.S. persons: U.S. citizens, U.S. lawful permanent residents (green card holders), or individuals granted asylum or refugee status in the United States.
+We're looking for a Forward Deployed Engineering (FDE) Intern for summer 2027. FDEs are the engineers who take the ION Factory OS into our customers' factories: they configure it, connect it to the customer's other systems, move their data in, and make sure it actually works on the floor. Our customers build satellites, rockets, aircraft and reactors.
+You'll spend 10–12 weeks in person at our Los Angeles HQ in El Segundo, working with our FDE team and, where possible, at Los Angeles-area customer sites. You'll own one real customer deliverable from start to finish.
+WHY THIS INTERNSHIP?
+- See software meet the factory floor. Few internships let you work on production software and walk the floor where rockets and satellites are built.
+- Real customer work. Your project is a deliverable a real customer is waiting for, sized to finish in one summer and demoed to the whole company at the end.
+- Engineering plus people skills. You'll learn to scope a problem with a customer, build the solution and explain it, which is a rare combination early in a career.
+- AI-native engineering. Our engineers use Claude and other coding assistants every day. You will too.
+WHAT YOU MIGHT WORK ON
+Final projects are set with your host manager before you start. Examples:
+- Configuring ION for a customer's production workflow
+- Building an integration between ION and a customer's ERP, PLM or other system
+- Writing scripts to migrate and clean a customer's manufacturing data
+- Shadowing FDEs on customer site visits and turning what you see into product feedback
+RESPONSIBILITIES
+- Own one customer deliverable end to end: understand the need, build it, test it and hand it over
+- Write scripts and integrations, mostly in Python, using ION's APIs
+- Work with FDEs, Product and Platform engineers to solve customer problems
+- Take part in customer calls and, where possible, on-site visits
+- Document what you built so the customer and our team can keep using it
+- Share progress in weekly 1:1s with your host manager and a midpoint review
+QUALIFICATIONS
+- Currently pursuing a bachelor's or master's degree in Computer Science, Industrial Engineering, Mechanical Engineering or a related field, and returning to school after summer 2027
+- Able to work full time (40 hours/week) in person in El Segundo, CA for 10–12 weeks in summer 2027, with occasional local travel to customer sites
+- Programming experience in Python or a similar language, shown through coursework, projects or a previous internship
+- Comfortable talking with customers and explaining technical ideas clearly
+- Curious, takes ownership, and asks for help when stuck
+NICE TO HAVE
+- Hands-on hardware or manufacturing experience: rocketry, CubeSat, Formula SAE, robotics or similar student teams
+- Experience with APIs, data pipelines or SQL
+- A previous internship in manufacturing, aerospace or a customer-facing engineering role
+- Experience using AI coding assistants in your own projects
+WHAT YOU GET
+- Paid hourly internship, with paid sick leave
+- A host manager and a dedicated onboarding buddy for the whole summer
+- Weekly 1:1s, a written midpoint review and an end-of-summer demo to the company
+- Lunch-and-learns with our leadership team
+- Team outings and group lunches
+- A chance to be considered for a return or full-time offer
+Export control requirement: This position requires access to technical data subject to the International Traffic in Arms Regulations (ITAR). To comply with ITAR, applicants must be U.S. persons: U.S. citizens, U.S. lawful permanent residents (green card holders), or individuals granted asylum or refugee status in the United States.
+First Resonance is an equal opportunity employer dedicated to building an inclusive and diverse workforce.
+First Resonance participates in E-Verify. As part of our onboarding process, a new hire's Form I-9 information will be shared with the federal government to confirm they are authorized to work in the U.S.
+The pay range for this internship is $30–$35 per hour.
+Pay is based on factors such as (but not limited to) scope and responsibilities of the position, candidate's education and skillset, and location.
+First Resonance accelerates the speed and reliability of hardware development for companies manufacturing the next generation of hardware products. This includes space exploration, electric airplanes, autonomous vehicles, nuclear reactors, robotics, and more. We are a group of software, hardware, and manufacturing engineers that are bringing the best of modern UX and data science to an industry that has been overly rigid in its innovation. We are removing the barriers preventing radical advancement by providing tools to manufacturing engineers and operators to move information more freely, collaborate with their teams more easily, and use the power of data to predict problems and provide insights that result in better hardware quality and delivery.

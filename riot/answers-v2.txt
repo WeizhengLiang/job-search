@@ -1,0 +1,40 @@
+1. WHY RIOT (240 of 255 characters)
+
+I have played League since about 2013, and I mostly play ARAM: Mayhem now. When Traits made different builds feel the same, Riot said so and removed them. I want to learn on a team like that, and help bring more of Runeterra into the match.
+
+
+2. WHY TECHNICAL GAME DESIGN
+
+For a webcam dance game, I built a Unity sequencer so choreographers could edit timing in a spreadsheet and test any of 402 steps against the music. They could try an idea without waiting for me. I want to do that kind of work professionally: write the code that lets other people design.
+
+As an undergraduate, I first wanted to be an actor, in theater and in film, but I studied computer science for practical reasons. For me, games are the crossroads of technology and the performing arts. I started a master's in computer science at USC, and three of my first five classes were about game design, production and story. After that year, I moved to Game Design and Development.
+
+I also design. In a two-person Unreal game, using C++ and Blueprints, I made the story wait for the player. The dialogue moves on when they enter orbit or photograph a discovery. At first, players had to take the photos in a fixed order. I rebuilt it so they can find them in any order.
+
+I want to build both the tool and the mechanic, on a game that people play every day.
+
+
+3. LEAGUE DESIGN QUESTION
+
+LARGE PROBLEM: Runeterra's world does not reach the match.
+
+I know this world from cinematics, champion designs and ability kits. Inside a match, it rarely changes a decision I make. New modes are fun, and ARAM: Mayhem is the one I play most. But when I only see the same pattern, a mode is over for me, even with new rules.
+
+League has tried to give players a side. In the God-King Garen and Darius event, we picked one, and the winners got rewards. But the fight on the map stayed the same. So what?
+
+I recommend a living front in ARAM: Mayhem. Riot already changes the bridge for events, so this bridge would sit on the border between Demacia and Noxus. You pledge to one side, and you play on a team from that side. If a friend pledged to the other side, one of you can join as a mercenary. Match results move the front, and when it moves, the bridge and the bonds on offer change for everyone.
+
+What changes the way I play is a bond augment, offered to champions who are tied to that war. Take Garen:
+
+- For Demacia, his Courage also shields the ally next to him. I stay with my team and protect them.
+- For Noxus, he faces his own home. His Demacian Justice resets on a kill, like Darius's ultimate, so I leave my team and chase the next kill.
+
+A bond uses up one normal augment choice of the same tier. Champions with no tie pick from the usual augments.
+
+The biggest risk is balance, because in Mayhem more options also mean more power. If the Noxus bond wins more, everyone will pledge to Noxus. So I would start with one war, six champions and two weeks, and keep the numbers in a data table that designers can edit. I would check whether each bond wins about as often as other augments of its tier, whether the two sides stay close in size, and whether players can tell me who holds the bridge.
+
+SMALL PROBLEM: When I ask teammates for advice, I often get silence.
+
+In Mayhem, I like to ask my teammates which augment I should take. If I take their idea, we made the choice together. If I say no and give a reason, that is still teamwork. But typing three augment names in chat is slow, and most people do not answer. People hate to be taught how to play, but they accept a strange choice more easily when they know the reason.
+
+I would add an Ask button to the augment screen. It shows my three choices to my team, and they answer with one click. I take one, or I reply with one tap: "it fits my build", "I have a plan" or "it's fun". The screen only opens when I am dead or at the shop, so I have time to wait, but my teammates may be fighting. The question should be small, disappear after a few seconds, and work once for each choice. I would compare how often teammates answer the button with how often they answer in chat.

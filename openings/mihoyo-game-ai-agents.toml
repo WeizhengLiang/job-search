@@ -1,0 +1,11 @@
+company = "miHoYo"
+role = "游戏AI研发实习生（Agent方向） (Game AI Agent Intern)"
+place = "Shanghai"
+url = "https://jobs.mihoyo.com/#/campus/position/8337"
+posting = "miHoYo/8337"
+status = "found"
+checked = 2026-12-26
+resume = "ai"
+order = 7
+fit = "Agent tools for game production, such as code review and automatic tests."
+open_points = ["Needs a Chinese resume."]

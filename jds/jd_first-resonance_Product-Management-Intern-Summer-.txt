@@ -1,0 +1,50 @@
+Product Management Intern (Summer 2027)
+https://jobs.ashbyhq.com/first-resonance/56d901c8-ad63-4206-b5cb-b5691585b741
+
+Location: you must be Los Angeles based to be considered for this role.
+Export control requirement: This position requires access to technical data subject to the International Traffic in Arms Regulations (ITAR). To comply with ITAR, applicants must be U.S. persons: U.S. citizens, U.S. lawful permanent residents (green card holders), or individuals granted asylum or refugee status in the United States.
+We're looking for a Product Management Intern for summer 2027 to help shape the ION Factory OS: the platform next-generation hardware builders use to run their factory floors. Our customers build satellites, rockets, aircraft and reactors, and our product team decides what we build for them next.
+You'll spend 10–12 weeks in person at our Los Angeles HQ in El Segundo, working with our product team. You'll own one product problem from customer discovery to a shipped improvement.
+WHY THIS INTERNSHIP?
+- Own a real product problem. You'll take one ION workflow, talk to the people who use it, decide what should change, and work with engineers to ship it.
+- Talk to real customers. You'll interview manufacturing engineers and operators at the companies building the next generation of hardware.
+- See the whole loop. Discovery, writing, prioritization, working with engineering and launching, all in one summer, with a demo to the whole company at the end.
+- AI-native team. We use Claude and other AI tools every day, from research synthesis to prototyping. You will too.
+WHAT YOU MIGHT WORK ON
+Final projects are set with your host manager before you start. Examples:
+- Customer discovery on one ION workflow: interview users, synthesize what you hear, and recommend what to build
+- Writing a product requirements document (PRD) and working with engineers to ship a small improvement
+- Analyzing product usage data to find where customers get stuck
+- Competitive or market research on a manufacturing software category
+RESPONSIBILITIES
+- Plan and run customer interviews, and turn them into clear findings
+- Write a PRD: the problem, who has it, what success looks like, and what we'll build
+- Work with engineers and designers to scope and ship a small improvement
+- Use data to back up your recommendations
+- Present your work to the product team and, at the end of the summer, to the company
+- Share progress in weekly 1:1s with your host manager and a midpoint review
+QUALIFICATIONS
+- Currently pursuing a bachelor's or master's degree (any major; engineering, computer science, business or economics are common), and returning to school after summer 2027
+- Able to work full time (40 hours/week) in person in El Segundo, CA for 10–12 weeks in summer 2027
+- Writes clearly and concisely
+- Analytical: comfortable with data, spreadsheets and structured problem solving
+- Comfortable talking with customers and asking good questions
+- Genuinely interested in hard tech: manufacturing, aerospace, energy or robotics
+NICE TO HAVE
+- A previous product, consulting, research or startup internship
+- Hands-on hardware or manufacturing experience: rocketry, CubeSat, Formula SAE, robotics or similar student teams
+- Basic SQL or experience with analytics tools
+- Experience using AI tools for research, writing or prototyping
+WHAT YOU GET
+- Paid hourly internship, with paid sick leave
+- A host manager and a dedicated onboarding buddy for the whole summer
+- Weekly 1:1s, a written midpoint review and an end-of-summer demo to the company
+- Lunch-and-learns with our leadership team
+- Team outings and group lunches
+- A chance to be considered for a return or full-time offer
+Export control requirement: This position requires access to technical data subject to the International Traffic in Arms Regulations (ITAR). To comply with ITAR, applicants must be U.S. persons: U.S. citizens, U.S. lawful permanent residents (green card holders), or individuals granted asylum or refugee status in the United States.
+First Resonance is an equal opportunity employer dedicated to building an inclusive and diverse workforce.
+First Resonance participates in E-Verify. As part of our onboarding process, a new hire's Form I-9 information will be shared with the federal government to confirm they are authorized to work in the U.S.
+The pay range for this internship is $30–$35 per hour.
+Pay is based on factors such as (but not limited to) scope and responsibilities of the position, candidate's education and skillset, and location.
+First Resonance accelerates the speed and reliability of hardware development for companies manufacturing the next generation of hardware products. This includes space exploration, electric airplanes, autonomous vehicles, nuclear reactors, robotics, and more. We are a group of software, hardware, and manufacturing engineers that are bringing the best of modern UX and data science to an industry that has been overly rigid in its innovation. We are removing the barriers preventing radical advancement by providing tools to manufacturing engineers and operators to move information more freely, collaborate with their teams more easily, and use the power of data to predict problems and provide insights that result in better hardware quality and delivery.

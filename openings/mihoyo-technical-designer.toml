@@ -1,0 +1,11 @@
+company = "miHoYo"
+role = "技术策划实习生 (Technical Designer Intern)"
+place = "Shanghai"
+url = "https://jobs.mihoyo.com/#/campus/position/8234"
+posting = "miHoYo/8234"
+status = "found"
+checked = 2026-12-26
+resume = "technical-design"
+order = 2
+fit = "Quick playable prototypes, and tools and editors for designers. Open to students who graduate in 2028 or later."
+open_points = ["Asks for a play history with hours and achievements, and one technical work to talk about.", "Needs a Chinese resume."]
