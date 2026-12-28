@@ -546,7 +546,7 @@ class Polite(unittest.TestCase):
         self.assertGreater(len(asked), 3)
         self.assertEqual(len(late), 300 - len(asked), "each address was asked in time, or not at all")
         for start, seconds in asked:
-            self.assertLess(start, end)
+            self.assertGreater(seconds, 0, "there was time left at the last look at the clock; the thread starts a moment after it")
             self.assertLessEqual(start + seconds, end + 0.05, "a request gets only the time that is left")
 
     def test_a_slow_answer_ends_with_its_time(self):
