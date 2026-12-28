@@ -389,6 +389,28 @@ def make_sheet(args):
     return sheet.run(ROOT)
 
 
+def a_day(text):
+    if not is_day(text):
+        raise argparse.ArgumentTypeError(f"{text!r} is no date such as 2027-01-31")
+    return text
+
+
+def a_time(text):
+    import database
+    if not database.has_clock(text):
+        raise argparse.ArgumentTypeError(f"{text!r} is no time such as 2027-01-31T21:30")
+    return database.moment(text)
+
+
+def use_database(args):
+    """Run a command of the private database. `check` looks at the database only when it gets the word --database."""
+    if args.command == "check" and args.database is None:
+        return check(args)
+    import database
+    folder, more = database.folder_of(args.database), {"mark": ("job", "status", "note", "step", "on", "at"), "show": ("job",)}
+    return getattr(database, args.command)(folder, *(getattr(args, name) for name in more.get(args.command, ())))
+
+
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__)
     sub = cli.add_subparsers(required=True)
@@ -401,8 +423,23 @@ def main(argv=None):
     p.add_argument("name", help="the file name in jds/, without .txt")
     p.set_defaults(run=save)
     sub.add_parser("shortlist", help="write SHORTLIST.md and show the closing dates").set_defaults(run=shortlist)
-    sub.add_parser("check", help="check the openings, the sources and the private data rule").set_defaults(run=check)
     sub.add_parser("sheet", help="write output/jobs.xlsx, every open internship that fits").set_defaults(run=make_sheet)
+    update = sub.add_parser("update", help="bring the private database up to date with every open internship that fits")
+    mark = sub.add_parser("mark", help="set the status of one job in the private database")
+    show = sub.add_parser("show", help="print everything about one job of the private database")
+    p = sub.add_parser("check", help="check the openings, the sources and the private data rule, or with --database the private database")
+    p.add_argument("--database", nargs="?", const="", metavar="PATH", help="check this database. Without PATH, the one in JOB_DATABASE")
+    p.set_defaults(run=use_database, command="check")
+    for name, p in (("update", update), ("mark", mark), ("show", show)):
+        p.add_argument("--database", metavar="PATH", help="the folder of the database, outside this repo. Without it, JOB_DATABASE counts")
+        p.set_defaults(run=use_database, command=name)
+    for p in (mark, show):
+        p.add_argument("job", metavar="ID", help="the id, or a part of the company or the title when only one job has it")
+    mark.add_argument("status", metavar="STATUS", help="new, interested, preparing, submitted, interview, offer, accepted, skipped, rejected, withdrawn or closed")
+    mark.add_argument("--note", metavar="TEXT", help="a remark for the history of the job")
+    mark.add_argument("--next", dest="step", metavar="TEXT", help='the next step. "" takes it away')
+    mark.add_argument("--on", metavar="DATE", type=a_day, help="the day of the next step, such as 2027-01-31")
+    mark.add_argument("--at", metavar="TIME", type=a_time, help="when it happened, such as 2027-01-31T21:30. `submitted` needs it")
     args = cli.parse_args(argv)
     return args.run(args)
 

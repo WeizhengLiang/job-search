@@ -268,6 +268,29 @@ class Readers(unittest.TestCase):
             read, kept, problems = sheet.github_list([good | bad, good, "no record"], 2027)
             self.assertEqual((read, [r["url"] for r in kept], len(problems)), (3, ["https://x.example/1"], 2), bad)
         self.assertEqual(sheet.github_list([good | {"locations": None}], 2027)[1][0]["place"], "", "a job without a place stays")
+
+    def test_a_list_with_another_form_does_not_look_like_a_list_without_open_jobs(self):
+        good = listed(1, "https://x.example/1", "Tools Intern", (2026, 12, 20))
+        for bad in (
+            {},
+            {"active": True},
+            {"active": False},
+            good | {"active": None},
+            good | {"active": "yes"},
+            good | {"active": 0},
+            good | {"is_visible": None},
+            {k: v for k, v in good.items() if k != "active"},
+            {k: v for k, v in good.items() if k != "terms"},
+            good | {"terms": "Summer 2027"},
+            good | {"terms": [None]},
+            good | {"active": False, "url": None},
+        ):
+            with self.subTest(bad):
+                read, kept, problems = sheet.github_list([bad], 2027)
+                self.assertEqual((read, kept, len(problems)), (1, [], 1))
+        self.assertEqual(sheet.github_list([good | {"active": False}, good | {"is_visible": False}], 2027), (0, [], []))
+
+    def test_a_list_that_is_no_list(self):
         for answer in (None, {}, [], {"message": "moved"}):
             with self.assertRaises(sheet.Unread):
                 sheet.github_list(answer, 2027)
@@ -2326,6 +2349,18 @@ class Run(unittest.TestCase):
         self.assertNotIn("FAILED Big", printed)
         self.run_sheet()
         self.assertNotIn(api, self.site.asked)
+        shutil.rmtree(self.root / "data/cache")
+        pages[0] = {"total": 2, "jobPostings": [{}, {"bulletFields": ["R1"]}]}
+        code, printed = self.run_sheet()
+        self.assertEqual((code, big()), (1, 0))
+        self.assertRegex(printed, r"FAILED Big: .*usable form")
+        for odd in ({}, {"bulletFields": ["R1"]}, {"title": "Unity Intern"}, {"externalPath": "/job/Austin/Unity_R9"}, 5):
+            with self.subTest(odd):
+                shutil.rmtree(self.root / "data/cache")
+                pages[0] = {"total": 2, "jobPostings": [found[0], odd]}
+                code, printed = self.run_sheet()
+                self.assertEqual((code, big()), (1, 1), "the job in a usable form still counts")
+                self.assertRegex(printed, r"PARTLY FAILED Big: 1 record without a usable form")
 
     def test_the_check_and_the_sheet_agree_on_found_jobs(self):
         good = {"company": "Hand Studio", "title": "Unity Intern", "place": "Austin, TX", "url": "https://hand.example/9"}

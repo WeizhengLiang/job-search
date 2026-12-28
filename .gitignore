@@ -13,5 +13,12 @@ output/
 .venv/
 # The owner's own skills. skills.example.toml shows the form.
 skills.toml
+# The private database lives in another folder. These lines only help when a file of it lands here by mistake.
+/jobs.jsonl
+/job-database.xlsx
+/priorities.toml
+/openings.json
+/material/
+/postings/
 __pycache__/
 .DS_Store

@@ -442,6 +442,7 @@ def row(company, title, place, url, sources, text=None, posted=None, closes=None
         "url": url.strip(),
         "urls": [url.strip()],  # every address that shows this job
         "names": keys(url.strip()),
+        "given": keys(url.strip()),  # the names of every link that a source gave, by which the database knows a job again
         "aliases": set(),  # the names of a short link that led here. They find the status of an opening, but join no rows
         "sources": sources,
         "text": readable(text),
@@ -465,12 +466,28 @@ def sift(records, make):
 
 
 def github_list(answer, year, name="list"):
-    """Count the open jobs of a public list, and give those for this summer and the records without a usable form."""
+    """Count the open jobs of a public list, and give those for this summer and the records without a usable form.
+
+    A record is left out in silence only when it surely names a job that is over or for another season. Otherwise a list with a new
+    form would look like one whose jobs are all gone.
+    """
     if not isinstance(answer, list) or not answer:
         raise Unread("the answer holds no list of jobs")
 
+    def fault(j):
+        """Why nobody can say which job a record means, or if it is open."""
+        if not isinstance(j, dict):
+            return "it is no object"
+        odd = [k for k in ("company_name", "title", "url") if not string(j.get(k)).strip()]
+        odd += [k for k in ("active", "is_visible") if not isinstance(({"is_visible": True} | j).get(k), bool)]
+        return f"{j.get('company_name')!r}, {j.get('title')!r}: no usable {', '.join(odd)}" if odd else None
+
     def make(j):
-        terms = j.get("terms") or [j.get("season") or ""]
+        if why := fault(j):
+            raise ValueError(why)
+        terms = j.get("terms") or [j.get("season")]
+        if not isinstance(terms, list) or not all(string(t).strip() for t in terms):
+            raise ValueError(f"{j['company_name']!r}, {j['title']!r}: it names no season")
         if not any("summer" in t.lower() and season(t, year) for t in terms):
             return None
         return row(
@@ -484,7 +501,7 @@ def github_list(answer, year, name="list"):
             degrees=j.get("degrees"),
         )
 
-    live = [j for j in answer if not isinstance(j, dict) or j.get("active") and j.get("is_visible", True)]
+    live = [j for j in answer if fault(j) or j["active"] and j.get("is_visible", True)]
     return len(live), *sift(live, make)
 
 
@@ -782,10 +799,15 @@ def different(urls):
 
 def combine(old, new):
     """Put what a second row knows into the first one."""
+    if "said" in old:  # these are the words of all sources together, as in the row itself
+        more = new.get("said", new)
+        old["said"] = {k: value or more[k] for k, value in old["said"].items()}
+        old["said"]["posted"] = min((d for d in (old["said"]["posted"], more["posted"]) if d), default=None)
     if old.get("short") and new.get("board"):  # nobody chose the address behind a short link, so the company's own link is better
         old["url"], old["short"] = new["url"], False
     old["names"] |= new["names"]
     old["aliases"] |= new["aliases"]
+    old["given"] |= new["given"]
     old["urls"] = different(old["urls"] + new["urls"])
     old["posted"] = min((d for d in (old["posted"], new["posted"]) if d), default=None)
     old["sources"] = list(dict.fromkeys(old["sources"] + new["sources"]))
@@ -851,20 +873,21 @@ def join(rows, rules):
     return [r for r in found if id(r) not in gone]
 
 
-def track(rows, openings):
-    """Copy the status of the openings that the owner tracks.
+def track(rows, openings, names_of=lambda r: r["names"] | r["aliases"]):
+    """Copy the status of the openings that the owner tracks. `names_of` gives the names by which a row can fit the address of an opening.
 
     Without the same address, the company, the title and the city must fit exactly one row, and no number may differ.
     The title of the row can add the words Software Engineer.
-    A wrong "applied" would hide a new job, so any doubt leaves "new".
+    A wrong "applied" would hide a new job, so any doubt leaves "new". Return the names of the openings that fit no row.
     """
+    lost = []
     for r in rows:
         r["status"] = "new"
-    for o in openings.values():
+    for name, o in openings.items():
         names, place = keys(o["url"]), cities(re.sub(r"(?i)\s+or\s+", "; ", o.get("place", "")))
         title = title_words(o["role"])
         titles = title, tuple(sorted({*title, "software", "engineer"}))
-        hits = [r for r in rows if (r["names"] | r["aliases"]) & names]
+        hits = [r for r in rows if names_of(r) & names]
         if not hits:
             hits = [
                 r
@@ -877,6 +900,9 @@ def track(rows, openings):
             hits = hits if len(hits) == 1 else []
         for r in hits:
             r["status"] = o["status"]
+        if not hits:
+            lost.append(name)
+    return lost
 
 
 # The match
@@ -1301,10 +1327,12 @@ class Reader:
         api = f"https://{host}/wday/cxs/{host.split('.')[0]}/{name}/jobs"
 
         def postings(records):
-            named = [j for j in records if not isinstance(j, dict) or j.get("title") and j.get("externalPath")]
+            """The jobs of the answer. A record without a title or an address stays as a bad one, so that the board counts as failed in part."""
+            if records and not any(at(j, "title") and at(j, "externalPath") for j in records):
+                raise Unread("the answer holds no posting in a usable form")
             return each(
-                [j | {"id": j["externalPath"]} if isinstance(j, dict) else j for j in named],
-                lambda j: job(j["id"], j["title"], j.get("locationsText"), url + j["id"]),
+                [j | {"id": j.get("externalPath")} if isinstance(j, dict) else j for j in records],
+                lambda j: job(j["id"], j.get("title"), j.get("locationsText"), url + j["id"]),
             )
 
         async def read():
@@ -1503,9 +1531,12 @@ class Reader:
             r["old" if r["text"] else "why"] = str(answer) if isinstance(answer, Unread) else f"{type(answer).__name__}: {answer}"
 
 
+SAID = ("title", "place", "pay", "posted", "closes")  # what a source can say about a job, and the company's own page too
+
+
 def settle(r, found, rules):
     """Take over what the company's own page says. Its title and its place count more than those of a list."""
-    said = r.setdefault("said", {k: r[k] for k in ("title", "place", "posted", "closes", "pay")})
+    said = r.setdefault("said", {k: r[k] for k in SAID})
     fields = ("title", "place", "url", "text", "posted", "closes", "pay")
     found = job("", **{k: found.get(k) for k in fields})  # an older version can have put an odd field in the cache
     title, place = found["title"], found["place"]
@@ -1599,8 +1630,11 @@ async def collect(root, config, reader, today):
     other = [(s["name"], s["kind"], s["board"] if s["kind"] in (*BOARDS, "github_list") else s) for s in config["source"]]
     sources = sorted(named + other, key=lambda s: s[1] == "github_list")  # a company's own words come before those of a list
     answers = await asyncio.gather(by_hand(), *(read(*s) for s in sources), return_exceptions=True)
-    rows, count, failed, partly = [], 0, [], []
-    for name, answer in zip([HAND, *(s[0] for s in sources)], answers):
+    rows, count, failed, partly, unsure = [], 0, [], [], set()
+    labels = [HAND, *(name if kind == "github_list" else f"{name} board" for name, kind, _ in sources)]  # as the rows name their sources
+    for name, label, answer in zip([HAND, *(s[0] for s in sources)], labels, answers):
+        if isinstance(answer, Exception) or answer[2]:
+            unsure.add(label)
         if isinstance(answer, Exception):
             failed.append(f"{name}: {answer}" if isinstance(answer, Unread) else f"{name}: {type(answer).__name__}: {answer}")
             continue
@@ -1619,11 +1653,12 @@ async def collect(root, config, reader, today):
     await asyncio.gather(*(reader.fill(r) for r in waiting if "said" in r and not r.get("closed")))  # each one that gave an answer
     unhide(rows, [(r, url) for r, url in zip(saved, links) if url], own)  # now the other rows have their last address
     for r in rows:
+        r.setdefault("said", {k: r[k] for k in SAID})  # the database compares the words of the source with those of an earlier run
         r["over"], r["pay"] = over(r, today), r["pay"] or pay(r["text"])
     parts = {"closed": [], "unfit": [], "open": []}
     for r in rows:
         parts["closed" if r.get("closed") or r["over"] else "unfit" if r.get("unfit") else "open"].append(r)
-    report = {"read": count, "sources": len(answers), "failed": failed, "partly": partly}
+    report = {"read": count, "sources": len(answers), "failed": failed, "partly": partly, "unsure": unsure}
     return join(parts["open"], rules), report | {name: join_names(parts[name]) for name in ("closed", "unfit")}
 
 
@@ -1651,6 +1686,10 @@ def cells(r, skills, rules, today):
         r["status"],
         ", ".join(r["sources"]),
     ]
+
+
+def is_new(posted, today):
+    return bool(posted) and (today - posted).days <= NEW_DAYS
 
 
 def order(line):
@@ -1692,36 +1731,50 @@ def how_to_read(today, report):
     ]
 
 
-def write(path, lines, today, report):
+def new_book():
     from openpyxl import Workbook
-    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
-    from openpyxl.styles import Alignment, Font, PatternFill
 
     book = Workbook()
     book.remove(book.active)
-    new = [line for line in lines if line[0] and (today - line[0]).days <= NEW_DAYS]
+    return book
+
+
+def add_table(book, name, columns, lines):
+    """Add a sheet with one table. `columns` gives the name and the width of each column."""
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+    from openpyxl.styles import Font, PatternFill
+
+    page = book.create_sheet(name)
+    page.append(list(columns))
+    for cell, width in zip(page[1], columns.values()):
+        cell.font, cell.fill = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor="1F3A5F")
+        page.column_dimensions[cell.column_letter].width = width
+    for number, line in enumerate(lines, 2):
+        for column, value in enumerate(line, 1):
+            cell = page.cell(number, column)
+            cell.value = ILLEGAL_CHARACTERS_RE.sub("", value)[:32000] if isinstance(value, str) else value
+            if value is None or value == "":
+                cell.value = NOT_GIVEN
+            elif isinstance(value, date):
+                cell.number_format = "yyyy-mm-dd"
+            elif isinstance(value, float):
+                cell.number_format = "0%"
+            elif isinstance(value, str) and cell.data_type == "f":
+                cell.data_type = "s"  # a title that starts with = is text, not a formula
+        link = page.cell(number, list(columns).index("Apply") + 1)
+        if re.match(r"(?i)https?://", str(link.value)):
+            link.hyperlink, link.font = link.value, Font(color="0563C1", underline="single")
+    page.freeze_panes, page.auto_filter.ref = "A2", f"A1:{page.cell(1, len(columns)).column_letter}{page.max_row}"
+    return page
+
+
+def write(path, lines, today, report):
+    from openpyxl.styles import Alignment, Font
+
+    book = new_book()
+    new = [line for line in lines if is_new(line[0], today)]
     for name, part in (("New", new), ("All", lines)):
-        page = book.create_sheet(name)
-        page.append(list(COLUMNS))
-        for cell, width in zip(page[1], COLUMNS.values()):
-            cell.font, cell.fill = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor="1F3A5F")
-            page.column_dimensions[cell.column_letter].width = width
-        for number, line in enumerate(part, 2):
-            for column, value in enumerate(line, 1):
-                cell = page.cell(number, column)
-                cell.value = ILLEGAL_CHARACTERS_RE.sub("", value)[:32000] if isinstance(value, str) else value
-                if value is None or value == "":
-                    cell.value = NOT_GIVEN
-                elif isinstance(value, date):
-                    cell.number_format = "yyyy-mm-dd"
-                elif isinstance(value, float):
-                    cell.number_format = "0%"
-                elif isinstance(value, str) and cell.data_type == "f":
-                    cell.data_type = "s"  # a title that starts with = is text, not a formula
-            link = page.cell(number, list(COLUMNS).index("Apply") + 1)
-            if re.match(r"(?i)https?://", str(link.value)):
-                link.hyperlink, link.font = link.value, Font(color="0563C1", underline="single")
-        page.freeze_panes, page.auto_filter.ref = "A2", f"A1:{page.cell(1, len(COLUMNS)).column_letter}{page.max_row}"
+        add_table(book, name, COLUMNS, part)
     page = book.create_sheet("How to read")
     page.column_dimensions["A"].width = 120
     for text in how_to_read(today, report):
@@ -1752,24 +1805,28 @@ def named(names):
     return "; ".join(names[:10]) + (f"; and {len(names) - 10} more" if len(names) > 10 else "")
 
 
-def run(root=jobs.ROOT, today=None, send=send, pause=PAUSE):
-    start, today, skills, config = time.monotonic(), today or date.today(), load_skills(root), jobs.load(root)
+def need_package(command):
     try:
         import openpyxl  # noqa: F401
     except ImportError:
-        sys.exit("sheet needs the package openpyxl from requirements.txt. README.md shows how to install it.")
+        sys.exit(f"{command} needs the package openpyxl from requirements.txt. README.md shows how to install it.")
+
+
+def gather(root, today, send=send, pause=PAUSE):
+    """Collect the open jobs that fit, for `sheet` and for the database. Return the rows, what happened, the skills and the rules."""
+    skills, config = load_skills(root), jobs.load(root)
+    rules = config["sheet"]
 
     async def work():
-        rules = config["sheet"]
         return await collect(root, config, Reader(Web(rules["never"], send, pause), Cache(root / "data/cache", today), rules), today)
 
     rows, report = asyncio.run(work())
-    rules, old = config["sheet"], [r for r in rows if r.get("old")]
-    report["old"] = len(old)
-    track(rows, jobs.openings(root))
-    lines = sorted((cells(r, skills, rules, today) for r in rows), key=order)
-    new = write(root / "output/jobs.xlsx", lines, today, report)
-    unread = [r for r in rows if not r["text"]]
+    return rows, report | {"old": sum(1 for r in rows if r.get("old"))}, skills, rules
+
+
+def tell(rows, report, rules):
+    """Print what a run read and what it could not read."""
+    unread, old = [r for r in rows if not r["text"]], [r for r in rows if r.get("old")]
     print(
         f"Read {report['read']} jobs from {report['sources'] - len(report['failed'])} of {report['sources']} sources. "
         f"Kept {len(rows)}, scored {len(rows) - len(unread)}, could not read the text of {len(unread)}."
@@ -1796,5 +1853,15 @@ def run(root=jobs.ROOT, today=None, send=send, pause=PAUSE):
     for part, why in ((report["closed"], "they are closed"), (report["unfit"], "the company names another season or place")):
         if part:
             print(f"Left out because {why}: {len(part)}. {named([r['company'] + ', ' + r['title'] for r in part])}")
+
+
+def run(root=jobs.ROOT, today=None, send=send, pause=PAUSE):
+    start, today = time.monotonic(), today or date.today()
+    need_package("sheet")
+    rows, report, skills, rules = gather(root, today, send, pause)
+    track(rows, jobs.openings(root))
+    lines = sorted((cells(r, skills, rules, today) for r in rows), key=order)
+    new = write(root / "output/jobs.xlsx", lines, today, report)
+    tell(rows, report, rules)
     print(f"Wrote output/jobs.xlsx: {new} new, {len(rows)} in all. It took {(time.monotonic() - start) / 60:.1f} minutes.")
     return 1 if report["failed"] or report["partly"] else 0
