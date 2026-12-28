@@ -343,6 +343,60 @@ class Remote(unittest.TestCase):
         self.check("no", "We use a hybrid work model. Interns are not allowed to work remotely.")
         self.check("yes", "This is a remote internship. Interns are not allowed to work remotely outside the United States.")
 
+    def test_a_company_that_works_from_anywhere_with_interns_in_the_office(self):
+        free = "You can choose to work in an office or remotely from home on any given day of the week."
+        self.check("yes", free)
+        self.check(
+            "no",
+            f"{free} Although Acme is Work from Anywhere, Intern Software Engineers are required to work in their designated office "
+            "Monday-Friday for the duration of the internship.",
+            f"{free} Although Acme is Work from Anywhere, interns must be in the office.",
+            f"{free} Intern Software Engineers are required to work in their designated office Monday-Friday.",
+        )
+        self.check(
+            "yes",
+            "Although our studio is in Austin, this internship is fully remote.",
+            "Although interns are based in our Austin office, they can work remotely.",
+            "Although this is a remote internship, you can visit our office.",
+            f"{free} Intern Software Engineers work remotely too.",
+        )
+
+    def test_whether_a_role_is_on_site_hybrid_or_remote(self):
+        steps = "Candidates may be asked to attend select steps of the interview process in-person at one of our office locations, regardless of"
+        kinds = ("on-site, hybrid or remote", "on-site, hybrid, or remote", "remote, hybrid or on-site", "hybrid or remote")
+        for kind in kinds:
+            text = f"{steps} whether the role is designated as {kind}."
+            self.check("no", text)
+            self.check("no", f"{text} This role is on-site in Austin.", telecommute=True)
+            self.check("hybrid", f"{text} This is a hybrid role.", f"This is a hybrid role. {text}")
+            self.check("yes", f"{text} This is a remote internship.", f"This is a remote internship. {text}")
+            self.check("yes", text, telecommute=True)
+        self.check("yes", "Whether you study on-site, hybrid or online, this is a remote internship.")
+        self.check("yes", "Regardless of whether you are a student or a graduate, this role is remote or hybrid.")
+
+    def test_a_kind_of_worker_that_a_posting_explains(self):
+        kind = (
+            "General Office Worker, Sedentary, Campus Travel - Someone who normally works in an office setting or remotely and routinely "
+            "travels for work within walking distance of location of primary work assignment."
+        )
+        self.check("no", kind)
+        self.check("yes", f"This is a remote internship. {kind}", "We look for someone who can work in our office or remotely.")
+        self.check("yes", "You are someone who works well alone, because this is a fully remote role.")
+        self.check("hybrid", f"{kind} This is a hybrid role.")
+
+    def test_the_other_days_of_each_week_are_remote(self):
+        self.check(
+            "hybrid",
+            "The other 2 days each week will be working remotely from home, office, or another location of your choice.",
+            "The other two days a week are remote.",
+        )
+        self.check(
+            "no",
+            "The first two days will be remote.",
+            "One day each week will be remote.",
+            "Two days per month will be remote.",
+        )
+
     def test_the_data_of_a_page_says_that_the_job_is_remote(self):
         for text in (
             "You make tools.",
@@ -1297,6 +1351,62 @@ class Update(Base):
                     found = sorted((j["title"], j["status"], j["open"]) for j in self.lines() if j["company"] == "Gamma")
                     self.assertEqual(found, sorted([(one, "skipped", False), (two, "new", True)]))
                     self.update(day)
+            shutil.rmtree(self.folder)
+            shutil.rmtree(self.root / "data/cache")
+
+    def test_two_codes_of_letters_that_a_list_calls_by_one_name(self):
+        self.two_codes("oxAPAfwg", "oAVOAfwD")
+
+    def test_a_code_in_small_letters_that_a_list_calls_by_one_name(self):
+        for code, other in (("oxapafwg", "oAVOAfwD"), ("oxAPAfwg", "oavoafwd"), ("oxapafwg", "oavoafwd")):
+            with self.subTest(code=code, other=other):
+                self.two_codes(code, other)
+
+    def two_codes(self, code, other):
+        """One list has both jobs, the other one has the first job without its season and its city."""
+        site = "https://jobs.jobvite.com/gamma/job/"
+        first, second, day = site + code, site + other, (2026, 12, 24)
+        long, short = "Software Development Intern - Summer 2027", "Software Development Intern"
+        both = [
+            listed(1, first, long, day, company="Gamma", locations=["Atlantis City"]),
+            listed(2, second, short, day, company="Gamma", locations=["Sample Town"]),
+        ]
+        again = [listed(3, first, short, day, company="Gamma", locations=["United States"])]
+        for pages in ({first: 403, second: 403}, {first: self.page(long), second: self.page(short)}):
+            for one, two in (("one/dev", "two/dev"), ("two/dev", "one/dev")):
+                with self.subTest(pages[first], both=one):
+                    self.site.answers |= pages | {LIST.format(one): both, LIST.format(two): again}
+                    self.update()
+                    old = {j["url"]: j for j in self.lines() if j["company"] == "Gamma"}
+                    self.assertEqual(old.keys(), {first, second})
+                    self.mark(old[first]["id"], "interested", "--note", "Mine")
+                    self.site.answers[LIST.format(one)] = [both[0] | {"active": False}, both[1]]
+                    for days in (1, 2):
+                        _, printed = self.update(days)
+                        self.assertRegex(printed, r"New: 0 jobs")
+                        now = {j["url"]: j for j in self.lines() if j["company"] == "Gamma"}
+                        self.assertEqual({url: j["id"] for url, j in now.items()}, {url: j["id"] for url, j in old.items()})
+                        self.assertEqual([(j["open"], j["status"]) for j in (now[first], now[second])], [(True, "interested"), (True, "new")])
+                        names = {"one/dev": "One list", "two/dev": "Two list"}
+                        self.assertEqual([now[url]["sources"] for url in (first, second)], [[names[two]], [names[one]]])
+                shutil.rmtree(self.folder)
+                shutil.rmtree(self.root / "data/cache")
+
+    def test_a_new_code_of_letters_takes_no_decision_from_the_first_job(self):
+        for one, two, want in (
+            ("jobs.gamma.example/gamma/job/oxAPAfwg", "jobs.gamma.example/gamma/job/oAVOAfwD", [("new", True), ("skipped", False)]),
+            ("jobs.jobvite.com/gamma/job/oxapafwg", "jobs.jobvite.com/gamma/job/oavoafwd", [("new", True), ("skipped", False)]),
+            ("jobs.jobvite.com/gamma/job/oxapafwg", "jobs.jobvite.com/careers/gamma/job/oxapafwg", [("skipped", True)]),
+            ("jobs.gamma.example/job/tools-intern", "jobs.gamma.example/job/tools-intern/apply-now", [("skipped", True)]),  # another page
+        ):
+            with self.subTest(two):
+                for day, address in enumerate((one, two)):
+                    url = "https://" + address
+                    self.site.answers |= {url: 403, LIST.format("two/dev"): [listed(2, url, "Tools Intern", (2026, 12, 24), company="Gamma")]}
+                    self.update(day)
+                    if not day:
+                        self.mark("Gamma", "skipped")
+                self.assertEqual(sorted((j["status"], j["open"]) for j in self.lines() if j["company"] == "Gamma"), want)
             shutil.rmtree(self.folder)
             shutil.rmtree(self.root / "data/cache")
 
