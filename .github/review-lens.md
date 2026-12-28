@@ -1,15 +1,6 @@
 # Review lens
 
-This file says who judges this work in the real world and which checks that person applies.
-The coordinator plans Done items from it. The automated reviewer applies it to each PR.
-Reviews read this file from `main`, so a PR never changes the lens that reviews it.
-In `shadow` mode, a failed check is a note. A note never blocks a merge.
-In `block` mode, a failed `[required]` check requests changes. An `[advice]` check never blocks.
-`## Blocking` sets which problems block a merge. With `contract`, only an unmet Done check item, or a failed
-`[required]` check in `block` mode, requests changes. Every other problem, such as an edge case, is a note.
-With `all`, or without the section, a problem outside the checks, such as an edge case, can also request changes.
-The checks keep the mode rules above.
-A change to this file is a normal issue and PR. The owner approves each change.
+The autopilot reviewer applies this file from `main` to each pull request.
 
 ## Mode
 
@@ -21,18 +12,27 @@ contract
 
 ## Judge
 
-Replace this line with one sentence about who judges this work in the real world.
+The job seeker, a student who opens the spreadsheet each morning, decides in a few minutes what to apply to, and sends every application by hand.
 
 ## Checks
 
-<!-- One check per line: - L<n> [required] <check> (source: R<n>). Use [advice] for a check that never blocks.
-     Cite more than one source with commas: (source: R1, R2). -->
+- L1 [required] An open internship that fits is not hidden or marked as closed because a source failed, answered only in part or changed its form. (source: R1, R2)
+- L2 [required] A status, note, next step or file of the owner stays with its job. No run moves it to another job, changes it or deletes it. (source: R1)
+- L3 [required] Two jobs with different posting numbers stay two rows. When the program is in doubt, it keeps both. (source: R1, R2)
+- L4 [required] Nothing private enters this public repository: no contact details, resume PDF, application answer, statement about permission to work, or file of the private database. (source: R1)
+- L5 [required] The program reads only open pages, gives its own name, and stops when a site refuses it. It never reads LinkedIn, Indeed, Handshake or a page behind a login. (source: R1, R2)
+- L6 [advice] A value that the posting does not plainly give is shown as "not given", "text not read" or "Check", never as a guess. (source: R1)
+- L7 [advice] A new rule for the wording of postings has a test with a sentence that a real posting uses, with invented names. (source: R2)
 
 ## Ignore
 
-<!-- One item per line: - <what the judge does not care about>. Reviewers never raise these. -->
+- A wording of a posting that neither the issue nor a saved posting in `jds/` contains.
+- One job on two rows, when the issue does not ask to join it. The owner sees it at once, and no job is lost.
+- Addresses, posting numbers and file links made up to trick the program, which no real source produces.
+- Speed, while the morning run stays under 15 minutes.
+- Code style, names and the wording of comments.
 
 ## Sources
 
-<!-- One source per line: - R<n> <title>: <link, or "private copy in the hub">; license: <text>; used for: <text>
-     Many repositories are public. Name no person, and keep private or paid files out of git. -->
+- R1 Readme of this repository, with the rules and what each command does: https://github.com/WeizhengLiang/job-search/blob/main/README.md; license: own work; used for: L1, L2, L3, L4, L5, L6
+- R2 Lessons about sites, employers and postings: https://github.com/WeizhengLiang/job-search/blob/main/lessons.md; license: own work; used for: L1, L3, L5, L7
