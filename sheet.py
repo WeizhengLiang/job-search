@@ -47,6 +47,7 @@ EMPTY_AFTER = 3  # pages without posting data before a run leaves a host alone
 KEEP, WEEK, TODAY, NEVER = 3650, 7, 0, -1  # how many days an answer in data/cache/ stays good
 UNREAD, NOT_GIVEN, SILENT, LATE = "text not read", "not given", "the site gives no posting data", "no time left"
 HAND = "found by hand"
+TELECOMMUTE = "jobLocationType: TELECOMMUTE"  # how the data of a page says that the work is remote. It stays as the last line of the text
 
 
 class Unread(Exception):
@@ -406,12 +407,15 @@ def postings(html):
                 money = base["value"] if isinstance(base.get("value"), dict) else {"value": base.get("value")}
                 text, number = string(j.get("description")), j.get("identifier")
                 number = number.get("value") if isinstance(number, dict) else number
+                text = words(unescape(text) if "<" not in text else text)
+                if readable(text) and "TELECOMMUTE" in str(j.get("jobLocationType")).upper():
+                    text += f"\n{TELECOMMUTE}"
                 yield string(j.get("url")), string(str(number)) if isinstance(number, (str, int)) else "", job(
                     "",
                     words(j.get("title")),
                     spots(j.get("jobLocation")),
                     "",
-                    words(unescape(text) if "<" not in text else text),
+                    text,
                     j.get("datePosted"),
                     j.get("validThrough"),
                     salary(money.get("minValue") or money.get("value"), money.get("maxValue"), base.get("currency"), money.get("unitText")),
@@ -774,19 +778,30 @@ def names_job(url, titles):
     return any(numbers(address(url))[1:]) or not {*titles}.isdisjoint(re.findall(r"[a-z0-9+#]+", urlsplit(url).path.lower()))
 
 
-def apart(a, b):
-    """Say if two rows, as sets of names, have different numbers in one hiring system or on one site, so that they show two jobs."""
+def apart(a, b, letters=str.lower):
+    """Say if two rows, as sets of names, have different numbers in one hiring system or on one site, so that they show two jobs.
+
+    A number such as AB12 is the same one in small letters. With `letters=str`, capital letters count, as they must for short links.
+    """
     for one in a:
         for two in b:
             if isinstance(one, tuple) and isinstance(two, tuple):
-                if one[0] == two[0] and one[1] != two[1]:
+                if one[0] == two[0] and letters(one[1]) != letters(two[1]):
                     return True
             elif isinstance(one, str) and isinstance(two, str) and one != two:
-                (host, *here), (other, *there) = numbers(one), numbers(two)
+                (host, *here), (other, *there) = numbers(letters(one)), numbers(letters(two))
                 x, y = (here[0], there[0]) if here[0] or there[0] else (here[1], there[1])
                 if host == other and x - y and y - x:
                     return True
     return False
+
+
+def in_small_letters(names, rules):
+    """The addresses among some names, all in small letters, to compare two jobs that have the same company and the same title.
+
+    Short links are left out, because there a capital letter makes another job.
+    """
+    return {name.lower() for name in names if isinstance(name, str) and not is_short(f"https://{name}", rules)}
 
 
 def different(urls):
@@ -854,13 +869,19 @@ def unhide(rows, links, own):
 def join(rows, rules):
     """Make one row of the rows that show one job: first by address and number, then by company, title and city.
 
-    A short link hides which job it shows, so it joins no other row by its title.
+    With the same company and title, two addresses that differ only in capital letters are one. A short link hides which job it shows,
+    so it joins no other row by its title.
     """
     found, groups, gone = join_names(rows), defaultdict(list), set()
     for r in found:
         if not is_short(r["url"], rules):
             groups[title_words(r.get("said", r)["title"])].append(r)
     for group in groups.values():
+        for r, o in combinations(group, 2):
+            if not {id(r), id(o)} & gone and same_company(r["company"], o["company"]):
+                if in_small_letters(r["names"], rules) & in_small_letters(o["names"], rules):
+                    combine(r, o)
+                    gone.add(id(o))
         for r in group:
             twins = [o for o in group if id(o) not in gone and alike(o, r)]
             sources = [s for o in twins for s in o["sources"]]
@@ -895,7 +916,7 @@ def track(rows, openings, names_of=lambda r: r["names"] | r["aliases"]):
                 if title_words(r["title"]) in titles
                 and same_company(r["company"], o["company"])
                 and (cities(r["place"]) & place or not cities(r["place"]) and not place)
-                and not apart(r["names"], names)
+                and not apart(r["names"], names, letters=str)
             ]
             hits = hits if len(hits) == 1 else []
         for r in hits:
@@ -1331,7 +1352,7 @@ class Reader:
             if records and not any(at(j, "title") and at(j, "externalPath") for j in records):
                 raise Unread("the answer holds no posting in a usable form")
             return each(
-                [j | {"id": j.get("externalPath")} if isinstance(j, dict) else j for j in records],
+                [j | {"id": string(j.get("externalPath")).strip() or None} if isinstance(j, dict) else j for j in records],
                 lambda j: job(j["id"], j.get("title"), j.get("locationsText"), url + j["id"]),
             )
 
@@ -1410,23 +1431,38 @@ class Reader:
 
         `board` names the board of a page in a hiring system. Such a page without data says that this job is closed, and
         nothing about the other boards there.
+
+        A link that led to another address can lead to another job today, so each day asks it again. Only a short link stays as it was.
+        When the link names no job now, its earlier address counts, and the page there says if the job is still open.
         """
         host, short, name = host_of(url), is_short(url, self.rules), f"page {address(url)}"
-        known = any((self.cache.get(name, KEEP) or {}).values())
+        kept = self.cache.get(name, KEEP) or {}
+        known, led = any(kept.values()), bool(kept.get("location")) and not short
         if not known and not board and self.cache.get(f"no posting data {host}", WEEK):
             raise Unread(SILENT)
 
         async def read():
             if not known and not board and len(self.silent[host]) >= EMPTY_AFTER and host not in self.speaks:
                 raise Unread(SILENT)
-            location, content = await self.look(url, board)
+            try:
+                location, content = await self.look(url, board)
+            except Gone:
+                if led:
+                    return kept
+                raise
             if location:
-                return {"location": location}
+                return kept if led and gate(location) else {"location": location}
             html = content.decode("utf-8", "replace")
             shown = re.search(r"greenhouse\.io/(?:embed/job_board(?:/js)?\?for=|v1/boards/)([\w-]+)", html)
-            return (page(html, spot(url)) or {}) | {"board": shown and shown[1]}
+            found = (page(html, spot(url)) or {}) | {"board": shown and shown[1]}
+            return found if any(found.values()) or not led else kept
 
-        value = await self.once(name, KEEP if short else self.trust if known else TODAY, read)
+        try:
+            value = await self.once(name, KEEP if short else self.trust if known and not led else TODAY, read)
+        except Unread:
+            if not led:
+                raise
+            value = kept
         if value.get("text") or value.get("location") or value.get("board"):
             self.speaks.add(host)
         elif not board:

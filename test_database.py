@@ -256,6 +256,93 @@ class Remote(unittest.TestCase):
     def test_a_partly_remote_job_is_hybrid(self):
         self.check("hybrid", "This role is partially remote.", "This is a partly remote internship.", "The position is semi-remote.")
 
+    def test_words_about_remote_work_that_do_not_offer_it(self):
+        self.check(
+            "no",
+            "Onsite/Remote: Onsite Position",
+            "Ability to work 100% onsite in Atlantis (remote or hybrid work will not be considered)",
+            "We're an office-first culture but understand that sometimes you may need to work from home.",
+            "Notice to Applicants for Jobs Located in Atlantis or Remote Jobs Associated With Office in Atlantis Only",
+            "This range is only applicable for jobs in Atlantis or remote jobs that can be performed in Atlantis.",
+            "We are a global company with employees working remotely world wide.",
+            "Whether in-office or remote, you'll be part of a hybrid-friendly environment.",
+            "Whether you work remotely or in our office, you get a laptop.",
+            "Fully remote work is not permitted.",
+            "Fully remote positions cannot be offered.",
+            "You may work remotely one (1) day per week.",
+        )
+        self.check("hybrid", "You may work remotely two (2) days per week.", "Onsite/Remote: Hybrid")
+
+    def test_the_rest_of_the_week_is_remote(self):
+        self.check(
+            "hybrid",
+            "You'll work 3+ days per week on-site, with the opportunity to work remotely for the balance of the week.",
+            "You are in the office three days a week and work from home for the rest of the week.",
+        )
+
+    def test_a_remote_job_beside_such_words(self):
+        self.check(
+            "yes",
+            "This is a remote position.",
+            "(Remote Only)",
+            "The role will be based remotely, with on-site team meetings every other week.",
+            "#LI-Remote",
+            "Onsite/Remote: Remote",
+            "This is a fully remote position, and you will not need to move.",
+            "This fully remote role is not eligible for relocation.",
+            "Whether you are a student or a graduate, this is a remote role.",
+            "This is a remote position. This range is only applicable for jobs in Atlantis or remote jobs that can be performed in Atlantis.",
+            "We are a global company with employees working remotely world wide. This internship is remote.",
+            "This is a remote position. You will sometimes meet the team at our office.",
+        )
+
+    def test_a_sentence_about_interns_counts_more_than_one_about_all_employees(self):
+        free = "You can choose to work in an office or remotely on any given day."
+        self.check("yes", free, "Employees can work remotely.")
+        self.check(
+            "no",
+            f"{free} Interns are required to work in their designated office Monday-Friday.",
+            f"Interns are required to work in their designated office Monday-Friday. {free}",
+            "All employees can work remotely. Interns must be on-site.",
+            "Remote work is possible for our staff. As an intern, you will work in our Austin office.",
+            "We use a hybrid work model. Interns are required to work in the office five days a week.",
+        )
+        self.check(
+            "hybrid",
+            "All employees can work remotely. Interns follow a hybrid schedule.",
+            "We use a hybrid work model. Interns are expected to be in the office three days per week.",
+            "This is a hybrid role. Interns will work in our Austin office.",
+        )
+        self.check(
+            "yes",
+            "Employees work in our office. Interns work remotely.",
+            "You will work remotely. Interns must be in the office for the first week.",
+            "You will work remotely. Interns must be in our Austin office during orientation.",
+            f"{free} Interns are not required to work in the office.",
+            "This role is remote or hybrid. Hybrid interns come to the office two days a week.",
+        )
+
+    def test_the_data_of_a_page_says_that_the_job_is_remote(self):
+        data = "\njobLocationType: TELECOMMUTE"
+        for text in (
+            "You make tools.",
+            "Interviews are remote.",
+            "You start with a remote onboarding.",
+            "We are a global company with employees working remotely world wide.",
+        ):
+            self.check("no", text)
+            self.check("yes", text + data)
+        self.check(
+            "no",
+            "This role is on-site in Austin." + data,
+            "You will work in our Austin office." + data,
+            "Fully remote work is not permitted." + data,
+            "You may work remotely one (1) day per week." + data,
+            "One remote day per week." + data,
+        )
+        self.check("hybrid", "This is a hybrid role." + data, "You can work remotely two days a week." + data)
+        self.check("no", "You make tools." + data, place="Austin, TX (non-remote)")
+
     def test_hybrid_is_its_own_value(self):
         self.check(
             "hybrid",
@@ -651,7 +738,16 @@ class Update(Base):
         self.assertEqual(self.update()[0], 0)
         self.mark("Unity Intern 1002", "interested")
         for day, odd in enumerate(
-            ({"bulletFields": ["R1002"]}, {"title": "Unity Intern 1002"}, {"externalPath": "/job/Austin/Unity_R1002"}, {}, 5), 1
+            (
+                {"bulletFields": ["R1002"]},
+                {"title": "Unity Intern 1002"},
+                {"title": "Unity Intern 1002", "externalPath": "", "locationsText": "Austin, TX"},
+                {"title": "Unity Intern 1002", "externalPath": " ", "locationsText": "Austin, TX"},
+                {"externalPath": "/job/Austin/Unity_R1002"},
+                {},
+                5,
+            ),
+            1,
         ):
             with self.subTest(odd):
                 self.site.answers[f"{api}/jobs"] = {"total": 2, "jobPostings": [found[0], odd]}
@@ -1029,6 +1125,163 @@ class Update(Base):
                 before = self.file()
                 self.update(1)
                 self.assertEqual(self.file(), before)
+            shutil.rmtree(self.folder)
+
+    def test_a_link_that_leads_to_another_posting_on_a_later_day(self):
+        link, page = "https://gamma.example/careers/intern", "https://gamma.example/job/"
+        for left in (404, 403, self.page("Web Intern"), "https://gamma.example/careers"):  # what the page of the first job says then
+            with self.subTest(left[:30] if isinstance(left, str) else left):
+                self.site.answers[LIST.format("two/dev")] = [listed(2, link, "Web Intern", (2026, 12, 24), company="Gamma")]
+                self.site.answers |= {link: page + "41", page + "41": self.page("Web Intern"), "https://gamma.example/careers": "<p>Jobs"}
+                self.update()
+                self.mark("Gamma", "interested", "--note", "Mine")
+                self.site.answers |= {link: page + "42", page + "41": left, page + "42": self.page("Unity Intern")}
+                self.assertRegex(self.update(1)[1], r"New: 1 job\b")
+                old, new = self.job("Web Intern"), self.job("Unity Intern")
+                self.assertEqual((old["url"], old["open"], old["status"]), (page + "41", False, "closed"))
+                self.assertEqual((old["history"][0]["note"], old["history"][-1]["was"]), ("Mine", "interested"))
+                self.assertEqual((new["url"], new["open"], new["status"], new["history"]), (page + "42", True, "new", []))
+                before = self.file()
+                for day in (1, 2):
+                    self.update(day)
+                    self.assertEqual(self.file(), before)
+            shutil.rmtree(self.folder)
+            shutil.rmtree(self.root / "data/cache")
+
+    def test_a_first_job_that_left_a_day_before_its_link_leads_to_another_one(self):
+        link, page = "https://gamma.example/careers/intern", "https://gamma.example/job/"
+        self.behind(link, ("Web Intern", page + "41"))
+        self.site.answers[page + "41"] = 404
+        self.assertRegex(self.update(1)[1], r"Closed: 1 job\b")
+        self.site.answers |= {link: page + "42", page + "42": self.page("Unity Intern")}
+        self.assertRegex(self.update(2)[1], r"New: 1 job\b")
+        old, new = self.job("Web Intern"), self.job("Unity Intern")
+        self.assertEqual((old["status"], old["open"], new["status"], new["open"]), ("skipped", False, "new", True))
+
+    def test_the_address_of_a_posting_that_leads_to_another_one(self):
+        page = "https://gamma.example/job/"
+        for title, want in (("Unity Intern", [("new", True, "42"), ("skipped", False, "41")]), ("Web Intern", [("skipped", True, "42")])):
+            with self.subTest(title):
+                self.behind(page + "41", ("Web Intern", page + "41"))
+                self.site.answers |= {page + "41": page + "42", page + "42": self.page(title)}
+                self.site.answers[LIST.format("two/dev")][0]["title"] = title
+                for day in (1, 2):
+                    self.update(day)
+                    found = sorted((j["status"], j["open"], j["url"][-2:]) for j in self.lines() if j["company"] == "Gamma")
+                    self.assertEqual(found, want)
+            shutil.rmtree(self.folder)
+
+    def test_the_address_of_a_posting_that_leads_to_a_longer_one(self):
+        page = "https://gamma.example/job/41"
+        self.behind(page, ("Web Intern", page))
+        self.site.answers |= {page: page + "-web", page + "-web": self.page("Web Intern for Museums")}
+        self.assertRegex(self.update(1)[1], "New: 0 jobs")
+        self.assertEqual(self.job("Web Intern for Museums")["status"], "skipped", "the number is the same, and the list has the same title")
+
+    def test_a_new_link_with_the_title_of_the_list_and_not_of_the_page(self):
+        link, there = "https://jobs.gamma.example/x/platform", self.site.answers[LIST.format("two/dev")]
+        self.site.answers |= {"https://gamma.example/jobs/7": self.page("Platform Tools Intern"), link: 403}
+        self.update()
+        self.mark("Gamma", "skipped")
+        old = self.job("Platform Tools Intern")
+        self.site.answers[LIST.format("one/dev")] = [listed(8, link, "Platform Intern", (2026, 12, 25), company="Gamma")]
+        for day, first_list in enumerate((there, [listed(1, "https://x.example/1", "Cook", (2026, 12, 11))]), 1):
+            self.site.answers[LIST.format("two/dev")] = first_list
+            self.assertRegex(self.update(day)[1], "New: 0 jobs")
+            now = [j for j in self.lines() if j["company"] == "Gamma"]
+            self.assertEqual([(j["id"], j["status"], j["open"]) for j in now], [(old["id"], "skipped", True)])
+
+    def test_the_new_link_after_the_first_one_left(self):
+        link = "https://jobs.gamma.example/x/platform"
+        self.site.answers |= {"https://gamma.example/jobs/7": self.page("Platform Tools Intern"), link: 403}
+        self.update()
+        self.mark("Gamma", "skipped")
+        self.site.answers[LIST.format("two/dev")] = [listed(1, "https://x.example/1", "Cook", (2026, 12, 11))]
+        self.site.answers[LIST.format("one/dev")] = [listed(8, link, "Platform Intern", (2026, 12, 25), company="Gamma")]
+        for day in (1, 2):
+            self.assertRegex(self.update(day)[1], "New: 0 jobs")
+            now = [j for j in self.lines() if j["company"] == "Gamma"]
+            self.assertEqual(
+                [(j["status"], j["open"], j["url"], j["title"]) for j in now], [("skipped", True, link, "Platform Tools Intern")]
+            )
+
+    def test_two_links_that_differ_only_in_capital_letters(self):
+        site, short = "https://gamma.example/", "https://go.vansh.nyc/"
+        for one, two, lines in (
+            (site + "Jobs/AB12-Unity", site + "jobs/ab12-unity", 1),
+            (site + "Careers/Unity", site + "careers/unity", 1),
+            (
+                "https://gamma.wd1.myworkdayjobs.com/Site/job/Austin/Unity_R1",
+                "https://gamma.wd1.myworkdayjobs.com/site/job/austin/unity_r1",
+                1,
+            ),
+            (short + "1th", short + "1TH", 2),
+        ):
+            systems = [found for found in map(sheet.where, (one, two)) if found]
+            self.site.answers |= {one: 403, two: 403} | {f"{board}/job/{number}": 403 for _, board, number in systems}
+            first, second = (listed(n, url, "Unity Intern", (2026, 12, 25), company="Gamma") for n, url in enumerate((one, two), 8))
+            other = listed(1, "https://x.example/1", "Cook", (2026, 12, 11))
+            for how, days in (
+                ("in one list", [([first, second], other)]),
+                ("in two lists", [([first], second)]),
+                ("on two days", [([first], other), ([second], other)]),
+                ("back after it left", [([first], other), ([other], other), ([second], other)]),
+            ):
+                with self.subTest(how, two=two):
+                    for day, (here, there) in enumerate(days):
+                        self.site.answers |= {LIST.format("two/dev"): here, LIST.format("one/dev"): [there]}
+                        self.update(day)
+                        if not day:
+                            self.mark(next(j["id"] for j in self.lines() if j["company"] == "Gamma"), "skipped")
+                    found = [j for j in self.lines() if j["company"] == "Gamma"]
+                    self.assertEqual(len(found), lines)
+                    self.assertEqual((any(j["open"] for j in found), "skipped" in {j["status"] for j in found}), (True, True))
+                    before = self.file()
+                    self.update(day)
+                    self.assertEqual(self.file(), before)
+                shutil.rmtree(self.folder)
+                shutil.rmtree(self.root / "data/cache")
+
+    def test_two_links_in_other_letters_with_another_title_or_company_are_two_lines(self):
+        one, two = "https://gamma.example/jobs/aB1", "https://gamma.example/jobs/Ab1"
+        self.site.answers |= {one: 403, two: 403}
+        for more in ({"title": "Unreal Intern"}, {"company_name": "Delta"}):
+            with self.subTest(more):
+                both = [listed(n, url, "Unity Intern", (2026, 12, 25), company="Gamma") for n, url in ((8, one), (9, two))]
+                both[1] |= more
+                for day, there in enumerate((both, both[1:])):
+                    self.site.answers[LIST.format("two/dev")] = there
+                    self.update(day)
+                    self.assertEqual(len([j for j in self.lines() if j["url"] in (one, two)]), 2)
+            shutil.rmtree(self.folder)
+
+    def test_two_lines_of_an_earlier_run_that_differ_only_in_capital_letters(self):
+        one, two = "https://gamma.example/Jobs/7", "https://gamma.example/jobs/7"
+        self.update()
+        self.mark("Gamma", "skipped")
+        line = self.job("Platform Intern")
+        other = line | {"id": "other", "status": "new", "history": [], "url": one, "names": [sheet.address(one)]}
+        (self.folder / "jobs.jsonl").write_text("".join(json.dumps(j) + "\n" for j in [*self.lines(), other]), encoding="utf-8")
+        self.update(1)
+        self.assertEqual((self.job("Platform Intern")["status"], self.job("Platform Intern")["url"]), ("skipped", two))
+
+    def test_the_data_of_a_page_that_says_telecommute(self):
+        page = "https://gamma.example/jobs/7"
+        for words, want in (
+            ("", "yes"),
+            ("This role is on-site in Austin.", "no"),
+            ("This is a hybrid role.", "hybrid"),
+        ):
+            with self.subTest(words):
+                self.site.answers[page] = self.page("Platform Intern", description=words + LONG, jobLocationType="TELECOMMUTE")
+                self.update()
+                self.assertEqual(self.job("Platform Intern")["remote"], want)
+                before = self.file()
+                self.site.answers[page] = 403
+                shutil.rmtree(self.root / "data/cache")
+                self.update(1)
+                self.assertEqual(self.file(), before, "a run that cannot read the page forgets nothing")
+            shutil.rmtree(self.root / "data/cache")
             shutil.rmtree(self.folder)
 
     def test_an_unread_link_beside_a_link_to_another_posting(self):
@@ -1815,6 +2068,17 @@ class Check(Base):
         for path in place.iterdir():
             path.unlink()
         self.assertRegex(self.main("check")[1], r"posting\.txt.*answers\.md.*summary\.md.*interview\.md")
+
+    def test_a_lost_folder_is_named_for_every_status(self):
+        for status in database.STATUSES:
+            for more in ({"material": "material/lost"}, {"more_material": ["material/lost"]}):
+                with self.subTest(status, **more):
+                    self.change(**{"status": status, "material": None, "more_material": []} | more)
+                    code, printed = self.main("check")
+                    self.assertEqual(code, 1)
+                    self.assertEqual(printed.count("its folder is missing: material/lost"), 1, printed)
+        self.change(status="skipped", material=None, more_material=[])
+        self.assertEqual(self.main("check"), (0, "OK: 4 jobs\n"), "a job without a folder lost none")
 
     def test_material_that_leads_away_stops_every_command(self):
         self.mark("Gameplay", "preparing")

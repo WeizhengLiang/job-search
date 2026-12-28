@@ -141,6 +141,17 @@ class Readers(unittest.TestCase):
         )
         self.assertIsNone(sheet.page("<html>No data</html>"))
 
+    def test_a_page_that_says_telecommute(self):
+        def text(**more):
+            data = {"@type": "JobPosting", "title": "Tools Intern", "description": "Fun."} | more
+            return sheet.page(f'<script type="application/ld+json">{json.dumps(data)}</script>')["text"]
+
+        for kind in ("TELECOMMUTE", ["TELECOMMUTE"], "telecommute"):
+            self.assertEqual(text(jobLocationType=kind), "Fun.\njobLocationType: TELECOMMUTE")
+        for kind in (None, "", 5, "ONSITE"):
+            self.assertEqual(text(jobLocationType=kind), "Fun.")
+        self.assertIsNone(text(jobLocationType="TELECOMMUTE", description=""), "a page without a description has no text")
+
     def test_the_data_of_one_job_on_a_page_with_several(self):
         page = "https://example.com/careers"
 
@@ -1182,6 +1193,17 @@ class Join(unittest.TestCase):
         self.assertFalse(sheet.keys("https://acme.example/jobs?id=aB") & sheet.keys("https://acme.example/jobs?id=Ab"))
         self.assertTrue(sheet.keys("https://WWW.Acme.example/jobs/aB") & sheet.keys("https://acme.example/jobs/aB"))
 
+    def test_two_links_that_differ_only_in_capital_letters(self):
+        one, two = dict(url="https://acme.example/Jobs/AB12"), dict(url="https://acme.example/jobs/ab12")
+        for sources in (["A"], ["B"]):
+            got = self.join(one, two | dict(sources=sources))
+            self.assertEqual([(r["url"], len(r["names"])) for r in got], [(one["url"], 2)], "both addresses stay known")
+            for more in (dict(title="Tools Intern"), dict(company="Beta")):
+                self.assertEqual(len(self.join(one, two | dict(sources=sources) | more)), 2, more)
+            short = [dict(url=f"https://go.vansh.nyc/{end}", sources=s) for end, s in (("1th", ["A"]), ("1TH", sources))]
+            self.assertEqual(len(self.join(*short)), 2, "in a short link, a capital letter makes another job")
+        self.assertEqual(len(self.join(one, dict(url="https://acme.example/jobs/ab13", sources=["B"]))), 2)
+
     def test_a_row_that_connects_two_others_makes_one_job(self):
         page, green = "https://acme.example/careers/tools", "https://boards.greenhouse.io/acme/jobs/12"
         rows = [row(url=page, title="One"), row(url=green, title="Two", sources=["B"]), row(url=page, title="Three", sources=["C"])]
@@ -1337,6 +1359,17 @@ class Join(unittest.TestCase):
             },
         )
         self.assertEqual([r["status"] for r in rows], ["applied", "found", "new", "new"])
+
+    def test_a_status_does_not_move_to_a_short_link_in_other_letters(self):
+        rows = [row(url="https://go.vansh.nyc/1TH")]
+        opening = {
+            "company": "Acme",
+            "role": "Game Engineer Intern",
+            "place": "Austin, TX",
+            "url": "https://go.vansh.nyc/1th",
+            "status": "skip",
+        }
+        self.assertEqual((sheet.track(rows, {"a": opening}), rows[0]["status"]), (["a"], "new"))
 
     def test_a_status_belongs_to_one_job(self):
         board = "https://boards.greenhouse.io/acme/jobs/"
@@ -2190,6 +2223,38 @@ class Run(unittest.TestCase):
             self.run_sheet()
             self.assertEqual(self.companies()["Studio"]["Apply"], final, company)
 
+    def test_the_next_day_asks_again_where_a_link_leads(self):
+        link, page, home = "https://zeta.example/careers/intern", "https://zeta.example/job/", "https://zeta.example/careers"
+        self.two((link, "Unity Intern", (2026, 12, 24), {"company": "Zeta"}))
+        self.site.answers |= {link: page + "41", home: "<p>All jobs</p>"}
+        self.site.answers |= {page + n: self.posted(title=t) for n, t in (("41", "Unity Intern"), ("42", "Unreal Intern"))}
+
+        def found():
+            return [r["Apply"] for r in self.rows("All") if r["Company"] == "Zeta"]
+
+        self.run_sheet()
+        self.assertEqual(found(), [page + "41"])
+        self.run_sheet()
+        self.assertNotIn(link, self.site.asked, "a second run on one day asks no link again")
+        for day, (there, asked, want) in enumerate(
+            (
+                (403, page + "41", [page + "41"]),
+                (home, page + "41", [page + "41"]),
+                ("<p>All jobs</p>", page + "41", [page + "41"]),
+                (404, page + "41", [page + "41"]),
+                (page + "42", page + "42", [page + "42"]),
+            ),
+            1,
+        ):
+            with self.subTest(there):
+                self.site.answers[link] = there
+                self.run_sheet(TODAY + timedelta(day))
+                self.assertLessEqual({link, asked}, set(self.site.asked))
+                self.assertEqual(found(), want)
+        self.site.answers |= {link: home, page + "42": 404}
+        self.run_sheet(TODAY + timedelta(9))
+        self.assertEqual(found(), [], "the link leads to the list of all jobs, and the page of the job is gone")
+
     def test_a_page_that_stands_in_the_way_is_not_the_address_of_a_job(self):
         self.site.answers[LIST.format("two/dev")] = []
         for n, gate in enumerate(
@@ -2354,7 +2419,8 @@ class Run(unittest.TestCase):
         code, printed = self.run_sheet()
         self.assertEqual((code, big()), (1, 0))
         self.assertRegex(printed, r"FAILED Big: .*usable form")
-        for odd in ({}, {"bulletFields": ["R1"]}, {"title": "Unity Intern"}, {"externalPath": "/job/Austin/Unity_R9"}, 5):
+        empty = {"title": "Unity Intern", "externalPath": "", "locationsText": "Austin, TX"}
+        for odd in ({}, {"bulletFields": ["R1"]}, {"title": "Unity Intern"}, empty, {"externalPath": "/job/Austin/Unity_R9"}, 5):
             with self.subTest(odd):
                 shutil.rmtree(self.root / "data/cache")
                 pages[0] = {"total": 2, "jobPostings": [found[0], odd]}
