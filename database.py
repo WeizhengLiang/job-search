@@ -306,7 +306,7 @@ FILL = (  # what can stand between "remotely" and the days
 CAN = (  # "you can work" between the days and "remotely". A word such as "and" starts something else
     r"\s*,?\s+(?:(?!(?:and|but|or|so|while|because|as|where|which|who|since)\b)[\w’']+\s+){0,6}?(?:work(?:ing)?|be|is|are)\s+"
 )
-START = r"(?:^\W*|[,;:(–—]\s*|\b(?:and|but|or)\s+)(?:only\s+|just\s+)?"  # of a sentence, or of a part of it
+START = r"(?:^\W*|[,;:(–—]\s*|\b(?:and|but|or)\s+)(?:only\s+|just\s+|the\s+other\s+)?"  # of a sentence, or of a part of it
 ONE_OF = rf"(?:(?:once|one\s+(?:day|time)|1\s+day)\s+{EACH}\s+(?:\w+\s+)?week\b|(?:once|one\s+day)\s+weekly\b|(?:{MANY}|\w+)(?:\s+(?:days?|times?))?{SELDOM})"
 A_DAY = rf"(?:(?:on|every|each)\s+)+(?:(?:other|second|single)\s+)?{NAMED}\b"
 MORE = rf"\s*(?:,|/|&|and\b|to\b|through\b|[–-])\s*(?:and\s+)?(?:on\s+)?{NAMED}\b"  # another day, so that it is not only one
@@ -366,9 +366,14 @@ LABEL = re.compile(
     rf"^\W*(?:{OFFICE}|hybrid|remote)(?:\s*(?:/|\bor\b)\s*(?:{OFFICE}|hybrid|remote))+\s*:", re.I
 )  # the answer comes after it
 AGAIN = re.compile(r"(?<=\w)\s*\((?:\d|one|two|three|four|five)\)(?=\s+days?\b)", re.I)  # "one (1) day" is one day
-NOT_OFFERED = re.compile(  # remote words about other people, about jobs in general, or about no choice of yours
-    rf"\bemployees\s+working\s+{AWAY}\b|\b(?:jobs|roles|positions)\b[^;:\n]*?\bor\s+remote\s+(?:jobs|roles|positions)\b"
-    rf"|\bwhether\b[^,.;:\n]*?(?:\bor\s+(?:\w+\s+){{0,2}}?{AWAY}|\b{AWAY}\s+or)\b",
+MODE = rf"(?:{OFFICE}|hybrid|{AWAY})"
+ANY_KIND = re.compile(  # "whether the role is on-site, hybrid or remote", or "someone who works in an office or remotely" as a kind of worker
+    rf"\bwhether\b[^,.;:\n]*?(?:\bor\s+(?:\w+\s+){{0,2}}?{AWAY}|\b{AWAY}\s+or|\b{MODE}(?:\s*,\s*{MODE})*,?\s+or\s+{MODE})\b"
+    rf"|\bsomeone\s+who\s+(?:\w+\s+)?works\s+{AT}\s+(?:\w+\s+)?or\s+{AWAY}\b",
+    re.I,
+)
+NOT_OFFERED = re.compile(  # remote words about other people, or about jobs in general
+    rf"\bemployees\s+working\s+{AWAY}\b|\b(?:jobs|roles|positions)\b[^;:\n]*?\bor\s+remote\s+(?:jobs|roles|positions)\b",
     re.I,
 )
 FULLY = r"(?:(?:fully|only|always|primarily|100\s?%)\s+)?"
@@ -385,8 +390,12 @@ JOB_AT_OFFICE = re.compile(  # "an on-site internship", "Location: Austin, TX (O
 # In a title or a place, such as "Tools Intern (On-site)"
 TAG_AT_OFFICE = re.compile(rf"(?:^|[(\[,;|/–—-])\s*{OFFICE}\s*(?:$|[)\],;|/–—-])", re.I)
 INTERNS = re.compile(  # "Interns are required to work in the office", but not "Interns are not required to" or "Interns can"
-    rf"\binterns?\b(?:,?\s+you)?\s+(?:(?:are|will|must|should|have|need|be|required|expected|asked|to|also|all)\s+){{0,5}}?{AT_OFFICE}",
+    rf"\binterns?\b(?:\s+(?:{FIELD})s?\b)*(?:,?\s+you)?"  # also "Intern Software Engineers"
+    rf"\s+(?:(?:are|will|must|should|have|need|be|required|expected|asked|to|also|all)\s+){{0,5}}?{AT_OFFICE}",
     re.I,
+)
+ALTHOUGH = re.compile(  # "Although Acme is Work from Anywhere, interns are required to work in the office" is only about the second part
+    rf"^\W*(?:although|(?:even\s+)?though)\b[^,;\n]*,\s*(?={INTERNS.pattern})", re.I
 )
 EVERYONE = re.compile(  # a sentence about all the people of a company, which does not name the job
     r"^(?!.*\b(?:job|role|position|internship|program|opportunity)s?\b).*\b(?:you|we|our|employees?|everyone|staff|teams?|people|remote work)\b",
@@ -427,8 +436,8 @@ def says(rules, sentence):
 
 
 def about_the_work(sentence, rule=ASIDE):
-    """The sentence without what it says about something else that is remote, such as the interviews."""
-    sentence = AGAIN.sub("", LABEL.sub("Location:", sentence))
+    """The sentence without what it says about something else that is remote, such as the interviews, or about any kind of work."""
+    sentence = ANY_KIND.sub(" ; ", ALTHOUGH.sub("", AGAIN.sub("", LABEL.sub("Location:", sentence))))
     return rule.sub(lambda found: found[0] if WORK_TOO.search(sentence[: found.start()]) else " ; ", sentence)
 
 

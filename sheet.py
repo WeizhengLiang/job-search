@@ -797,6 +797,11 @@ def numbers(name):
     return host, *({w for w in re.findall(r"\w*\d\w*", part) if not re.fullmatch(r"20\d\d", w)} for part in (path, rest))
 
 
+def codes(name):
+    """The parts of a path that look like the code of a job, such as oxAPAfwg: a small letter, and right after it a capital one or a digit."""
+    return {part for part in name.partition("?")[0].split("/")[1:] if re.fullmatch(r"\w*[a-z][A-Z0-9]\w*", part)}
+
+
 def names_job(url, titles):
     """Say if an address names one job, by a number or by one of these words of a title in its path."""
     return any(numbers(address(url))[1:]) or not {*titles}.isdisjoint(re.findall(r"[a-z0-9+#]+", urlsplit(url).path.lower()))
@@ -806,6 +811,7 @@ def apart(a, b, letters=str.lower):
     """Say if two rows, as sets of names, have different numbers in one hiring system or on one site, so that they show two jobs.
 
     A number such as AB12 is the same one in small letters. With `letters=str`, capital letters count, as they must for short links.
+    Two codes of letters are two jobs too. Other words in a path are no proof, because one job can have several pages.
     """
     for one in a:
         for two in b:
@@ -814,8 +820,11 @@ def apart(a, b, letters=str.lower):
                     return True
             elif isinstance(one, str) and isinstance(two, str) and one != two:
                 (host, *here), (other, *there) = numbers(letters(one)), numbers(letters(two))
-                x, y = (here[0], there[0]) if here[0] or there[0] else (here[1], there[1])
-                if host == other and x - y and y - x:
+                pairs = [(here[0], there[0]) if here[0] or there[0] else (here[1], there[1])]
+                # With a long number in common, only the name of the page differs, as in /JobDetail?id=1234 and /JobApply?id=1234
+                if not any(re.search(r"\d{3}", number) for number in set.union(*here) & set.union(*there)):
+                    pairs.append([{letters(code) for code in codes(name)} for name in (one, two)])
+                if host == other and any(x - y and y - x for x, y in pairs):
                     return True
     return False
 
