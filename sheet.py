@@ -792,9 +792,15 @@ def alike(a, b):
 
 
 def numbers(name):
-    """The host of an address, and the words with a digit in its path and in the rest, without years."""
+    """The host of an address, and the words with a digit in its path and in the rest, without years.
+
+    On Jobvite, the word after /job/ is the code of the job, so it counts in the path without a digit too, such as oxapafwg.
+    """
     host, path, rest = re.match(r"([^/?#]*)([^?]*)(.*)", name, re.S).groups()
-    return host, *({w for w in re.findall(r"\w*\d\w*", part) if not re.fullmatch(r"20\d\d", w)} for part in (path, rest))
+    here, there = ({w for w in re.findall(r"\w*\d\w*", part) if not re.fullmatch(r"20\d\d", w)} for part in (path, rest))
+    if host == "jobs.jobvite.com":
+        here.update(re.findall(r"/job/(\w+)(?![^/])", path))
+    return host, here, there
 
 
 def codes(name):

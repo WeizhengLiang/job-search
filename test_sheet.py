@@ -1303,6 +1303,30 @@ class Join(unittest.TestCase):
                 with self.subTest(one=one, two=two, more=more):
                     self.assertEqual(len(self.join(dict(url=one, text=more.get("text")), dict(url=two, sources=["B"]) | more)), 2)
 
+    def test_a_code_on_jobvite_counts_in_any_letters(self):
+        site = "https://jobs.jobvite.com/"
+        for one, two, want in (
+            ("acme/job/oxapafwg", "acme/job/oAVOAfwD", 2),
+            ("acme/job/oAVOAfwD", "acme/job/oxapafwg", 2),
+            ("acme/job/oxapafwg", "acme/job/oavoafwd", 2),
+            ("acme/job/oxapafwg", "acme/job/o9zkrfwg", 2),
+            ("acme/job/OXAPAFWG", "acme/job/OAVOAFWD", 2),
+            ("acme/job/oxapafwg/apply", "careers/acme/job/oavoafwd?nl=1", 2),
+            ("acme360/job/oxapafwg", "acme360/job/oavoafwd", 2),  # the number in the name of the company is the same
+            ("acme360/job/oxAPAfwg", "acme360/job/oAVOAfwD", 2),
+            ("acme/job/oxapafwg", "acme/job/oxapafwg/apply", 1),
+            ("acme/job/oxapafwg", "careers/acme/job/oxapafwg/ApplyNow", 1),
+            ("acme360/job/oxapafwg", "acme360/jobs", 1),  # only one of them has a code
+            ("acme/job/tools-intern", "acme/job/tools-intern/apply", 1),
+            ("acme/job/tools-intern", "acme/job/oxapafwg", 1),
+        ):
+            for more in ({}, dict(place="United States"), dict(text="Text")):
+                with self.subTest(one=one, two=two, more=more):
+                    rows = dict(url=site + one, text=more.get("text")), dict(url=site + two, sources=["B"]) | more
+                    self.assertEqual(len(self.join(*rows)), want)
+        words = [dict(url=f"https://jobs.acme.example/job/{path}", sources=[path]) for path in ("tools", "apply")]
+        self.assertEqual(len(self.join(*words)), 1, "on another site, a word after /job/ is no code")
+
     def test_two_pages_of_one_job_are_no_two_codes(self):
         site = "https://jobs.acme.example"
         for one, two in (

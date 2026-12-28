@@ -1355,9 +1355,17 @@ class Update(Base):
             shutil.rmtree(self.root / "data/cache")
 
     def test_two_codes_of_letters_that_a_list_calls_by_one_name(self):
+        self.two_codes("oxAPAfwg", "oAVOAfwD")
+
+    def test_a_code_in_small_letters_that_a_list_calls_by_one_name(self):
+        for code, other in (("oxapafwg", "oAVOAfwD"), ("oxAPAfwg", "oavoafwd"), ("oxapafwg", "oavoafwd")):
+            with self.subTest(code=code, other=other):
+                self.two_codes(code, other)
+
+    def two_codes(self, code, other):
         """One list has both jobs, the other one has the first job without its season and its city."""
         site = "https://jobs.jobvite.com/gamma/job/"
-        first, second, day = site + "oxAPAfwg", site + "oAVOAfwD", (2026, 12, 24)
+        first, second, day = site + code, site + other, (2026, 12, 24)
         long, short = "Software Development Intern - Summer 2027", "Software Development Intern"
         both = [
             listed(1, first, long, day, company="Gamma", locations=["Atlantis City"]),
@@ -1386,12 +1394,14 @@ class Update(Base):
 
     def test_a_new_code_of_letters_takes_no_decision_from_the_first_job(self):
         for one, two, want in (
-            ("oxAPAfwg", "oAVOAfwD", [("new", True), ("skipped", False)]),
-            ("tools-intern", "tools-intern/apply-now", [("skipped", True)]),  # another page of the same job
+            ("jobs.gamma.example/gamma/job/oxAPAfwg", "jobs.gamma.example/gamma/job/oAVOAfwD", [("new", True), ("skipped", False)]),
+            ("jobs.jobvite.com/gamma/job/oxapafwg", "jobs.jobvite.com/gamma/job/oavoafwd", [("new", True), ("skipped", False)]),
+            ("jobs.jobvite.com/gamma/job/oxapafwg", "jobs.jobvite.com/careers/gamma/job/oxapafwg", [("skipped", True)]),
+            ("jobs.gamma.example/job/tools-intern", "jobs.gamma.example/job/tools-intern/apply-now", [("skipped", True)]),  # another page
         ):
             with self.subTest(two):
-                for day, path in enumerate((one, two)):
-                    url = "https://jobs.gamma.example/gamma/job/" + path
+                for day, address in enumerate((one, two)):
+                    url = "https://" + address
                     self.site.answers |= {url: 403, LIST.format("two/dev"): [listed(2, url, "Tools Intern", (2026, 12, 24), company="Gamma")]}
                     self.update(day)
                     if not day:
