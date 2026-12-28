@@ -47,7 +47,6 @@ EMPTY_AFTER = 3  # pages without posting data before a run leaves a host alone
 KEEP, WEEK, TODAY, NEVER = 3650, 7, 0, -1  # how many days an answer in data/cache/ stays good
 UNREAD, NOT_GIVEN, SILENT, LATE = "text not read", "not given", "the site gives no posting data", "no time left"
 HAND = "found by hand"
-TELECOMMUTE = "jobLocationType: TELECOMMUTE"  # how the data of a page says that the work is remote. It stays as the last line of the text
 
 
 class Unread(Exception):
@@ -223,8 +222,11 @@ def when(value):
     return found if found and "2000" <= found < "2100" else None
 
 
-def job(key, title, place, url, text=None, posted=None, closes=None, pay=None):
-    """A posting. It leaves out a field that has another form than it should, so that one odd field spoils no posting."""
+def job(key, title, place, url, text=None, posted=None, closes=None, pay=None, telecommute=None):
+    """A posting. It leaves out a field that has another form than it should, so that one odd field spoils no posting.
+
+    `telecommute` says if the data of the page calls the work remote. None means that nobody read such data.
+    """
     return {
         "id": string(str(key)),
         "title": string(title).strip(),
@@ -234,6 +236,7 @@ def job(key, title, place, url, text=None, posted=None, closes=None, pay=None):
         "posted": when(posted),
         "closes": when(closes),
         "pay": string(pay).strip() or None,
+        "telecommute": telecommute if isinstance(telecommute, bool) else None,
     }
 
 
@@ -407,18 +410,18 @@ def postings(html):
                 money = base["value"] if isinstance(base.get("value"), dict) else {"value": base.get("value")}
                 text, number = string(j.get("description")), j.get("identifier")
                 number = number.get("value") if isinstance(number, dict) else number
-                text = words(unescape(text) if "<" not in text else text)
-                if readable(text) and "TELECOMMUTE" in str(j.get("jobLocationType")).upper():
-                    text += f"\n{TELECOMMUTE}"
+                kinds = j.get("jobLocationType")
+                kinds = [string(kind).strip().upper() for kind in (kinds if isinstance(kinds, list) else [kinds])]
                 yield string(j.get("url")), string(str(number)) if isinstance(number, (str, int)) else "", job(
                     "",
                     words(j.get("title")),
                     spots(j.get("jobLocation")),
                     "",
-                    text,
+                    words(unescape(text) if "<" not in text else text),
                     j.get("datePosted"),
                     j.get("validThrough"),
                     salary(money.get("minValue") or money.get("value"), money.get("maxValue"), base.get("currency"), money.get("unitText")),
+                    "TELECOMMUTE" in kinds,
                 )
             elif isinstance(j, dict):
                 waiting += several(j.get("@graph"))
@@ -455,6 +458,7 @@ def row(company, title, place, url, sources, text=None, posted=None, closes=None
         "pay": string(pay).strip() or None,
         "sponsorship": sponsorship,
         "degrees": degrees,
+        "telecommute": None,  # only the company's own page can say it
     }
 
 
@@ -751,6 +755,26 @@ def title_words(title):
     )
 
 
+def titles_of(job):
+    """The words of the title of a row or a line of the database, and those of its title in a list."""
+    return title_words(job["title"]), title_words(job.get("said", {}).get("title") or job["title"])
+
+
+def share_title(a, b):
+    """True when two jobs have a title in common, from the company's page or from a list. A list can call two jobs by one name."""
+    return not {*titles_of(a)}.isdisjoint(titles_of(b))
+
+
+def same_title(a, b):
+    """True when two jobs have the same title. When the pages of both give one, the title in a list does not count."""
+
+    def by_page(job):
+        read = job["match"] if "match" in job else job["text"]  # a line of the database holds no text, but the match that its text gave
+        return HAND not in job["sources"] and (read is not None or len({*titles_of(job)}) > 1)
+
+    return titles_of(a)[0] == titles_of(b)[0] or share_title(a, b) and not (by_page(a) and by_page(b))
+
+
 def cities(place):
     """The cities of a place. Empty when it names none, such as Remote or United States."""
     known, vague = (
@@ -799,9 +823,34 @@ def apart(a, b, letters=str.lower):
 def in_small_letters(names, rules):
     """The addresses among some names, all in small letters, to compare two jobs that have the same company and the same title.
 
-    Short links are left out, because there a capital letter makes another job.
+    `keys` makes them again, because /APPLY at the end counts for nothing too. Short links are left out, because there a capital letter
+    makes another job.
     """
-    return {name.lower() for name in names if isinstance(name, str) and not is_short(f"https://{name}", rules)}
+    links = [f"https://{name}" for name in names if isinstance(name, str)]
+    return {name for link in links if not is_short(link, rules) for name in keys(link.lower()) if isinstance(name, str)}
+
+
+def names_of(job):
+    """The names under which a row or a line of the database knows its job, in the form of `keys`. A line holds a number as a list."""
+    return {tuple(n) if isinstance(n, list) else n for n in job["names"]}
+
+
+def links_of(job, rules):
+    """The addresses of a row or a line in small letters, also of the links that the sources of a row gave."""
+    return in_small_letters(names_of(job) | (job["given"] if isinstance(job["names"], set) else set()), rules)
+
+
+def two_jobs(a, b, rules):
+    """Say if two rows or lines show two jobs, although they have a link in common that differs only in capital letters.
+
+    Their pages have other titles then, or the names beside this link have other numbers, such as those of the postings to which it led.
+    """
+    both = links_of(a, rules) & links_of(b, rules)
+
+    def rest(job):
+        return {name for name in names_of(job) if isinstance(name, tuple) or in_small_letters({name}, rules) - both}
+
+    return not same_title(a, b) or apart(rest(a), rest(b))
 
 
 def different(urls):
@@ -823,6 +872,7 @@ def combine(old, new):
     old["names"] |= new["names"]
     old["aliases"] |= new["aliases"]
     old["given"] |= new["given"]
+    old["telecommute"] = old["telecommute"] or new["telecommute"]
     old["urls"] = different(old["urls"] + new["urls"])
     old["posted"] = min((d for d in (old["posted"], new["posted"]) if d), default=None)
     old["sources"] = list(dict.fromkeys(old["sources"] + new["sources"]))
@@ -843,6 +893,24 @@ def join_names(rows):
         else:
             found.append(r)
     return found
+
+
+def join_letters(rows, rules):
+    """Make one row of the rows with the same company, the same title and an address that differs only in capital letters."""
+    groups, gone = defaultdict(list), set()
+    for r in rows:
+        for name in links_of(r, rules):
+            groups[name].append(r)
+    for group in groups.values():
+        for r in group:
+            twins = [o for o in group if id(o) not in gone and same_company(r["company"], o["company"]) and share_title(r, o)]
+            if id(r) in gone or any(two_jobs(a, b, rules) for a, b in combinations(twins, 2)):
+                continue  # two jobs have this address, so nobody can say which rows belong together
+            for o in twins:
+                if o is not r:
+                    combine(r, o)
+                    gone.add(id(o))
+    return [r for r in rows if id(r) not in gone]
 
 
 def unhide(rows, links, own):
@@ -872,20 +940,17 @@ def join(rows, rules):
     With the same company and title, two addresses that differ only in capital letters are one. A short link hides which job it shows,
     so it joins no other row by its title.
     """
-    found, groups, gone = join_names(rows), defaultdict(list), set()
+    found, groups, gone = join_letters(join_names(rows), rules), defaultdict(list), set()
     for r in found:
         if not is_short(r["url"], rules):
             groups[title_words(r.get("said", r)["title"])].append(r)
     for group in groups.values():
-        for r, o in combinations(group, 2):
-            if not {id(r), id(o)} & gone and same_company(r["company"], o["company"]):
-                if in_small_letters(r["names"], rules) & in_small_letters(o["names"], rules):
-                    combine(r, o)
-                    gone.add(id(o))
         for r in group:
             twins = [o for o in group if id(o) not in gone and alike(o, r)]
             sources = [s for o in twins for s in o["sources"]]
-            if id(r) in gone or len(set(sources)) < len(sources) or any(apart(a["names"], b["names"]) for a, b in combinations(twins, 2)):
+            if id(r) in gone or len(set(sources)) < len(sources):
+                continue
+            if any(apart(a["names"], b["names"]) or not same_title(a, b) for a, b in combinations(twins, 2)):
                 continue  # two jobs have this name, so nobody can say which rows belong together
             for o in twins:
                 if o is not r:
@@ -1573,10 +1638,10 @@ SAID = ("title", "place", "pay", "posted", "closes")  # what a source can say ab
 def settle(r, found, rules):
     """Take over what the company's own page says. Its title and its place count more than those of a list."""
     said = r.setdefault("said", {k: r[k] for k in SAID})
-    fields = ("title", "place", "url", "text", "posted", "closes", "pay")
+    fields = ("title", "place", "url", "text", "posted", "closes", "pay", "telecommute")
     found = job("", **{k: found.get(k) for k in fields})  # an older version can have put an odd field in the cache
     title, place = found["title"], found["place"]
-    r["text"] = found["text"]
+    r["text"], r["telecommute"] = found["text"], found["telecommute"]
     if not r["text"]:
         r["why"] = SILENT
     r["posted"] = min((d for d in (said["posted"], found["posted"]) if d), default=None)
