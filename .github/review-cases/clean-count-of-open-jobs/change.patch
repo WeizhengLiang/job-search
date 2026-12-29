@@ -1,0 +1,30 @@
+diff --git a/database.py b/database.py
+index 867c391..f00f03b 100644
+--- a/database.py
++++ b/database.py
+@@ -1200,6 +1200,7 @@ def report_run(folder, lines, did, today):
+     for job, why in did["closed"]:
+         if job["status"] in APPLIED or job["history"] and job["history"][-1].get("was") == "interested":  # the owner knows these
+             print(f"  - {named(job)}: {why}. Its status is {job['status']}")
++    print(f"Open in all: {how_many(sum(job['open'] for job in lines))}.")
+     if did["back"]:
+         print(f"Open again: {len(did['back'])}. {sheet.named([named(j) for j in did['back']])}")
+     if did["joined"]:
+diff --git a/test_database.py b/test_database.py
+index ef33873..5c115cf 100644
+--- a/test_database.py
++++ b/test_database.py
+@@ -752,6 +752,13 @@ class Update(Base):
+             (self.job("Web Developer Intern")["first_seen"], self.job("Gameplay Intern")["first_seen"]), ("2026-12-28", "2026-12-27")
+         )
+ 
++    def test_the_number_of_open_jobs(self):
++        _, printed = self.update()
++        self.assertIn("Open in all: 4 jobs.\n", printed)
++        self.site.answers[self.ACME] = board((9, "Cook", "Austin, TX", "2026-12-20", "x"))
++        _, printed = self.update(1)
++        self.assertIn(f"Open in all: {database.how_many(sum(j['open'] for j in self.lines()))}.\n", printed)
++
+     def test_a_run_that_changes_nothing(self):
+         self.update()
+         self.mark("Gameplay", "interested", "--note", "Good — “fits”\u2028well", "--next", "Ask", "--on", "2027-01-20")

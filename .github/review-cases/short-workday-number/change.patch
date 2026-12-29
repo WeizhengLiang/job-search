@@ -1,0 +1,29 @@
+diff --git a/sheet.py b/sheet.py
+index a06cee3..9dca7cf 100644
+--- a/sheet.py
++++ b/sheet.py
+@@ -715,7 +715,7 @@ def keys(url):
+     number = number and (number[1] or number[2])
+     if system and system[0] == "workday":
+         tenant, last = system[1].split("/")[-2].lower(), system[2].split("/")[-1].split("_")[-1]
+-        found.add((f"workday {tenant}", re.sub(r"(?<=[0-9]{4})-[0-9]{1,2}$", "", last)))
++        found.add((f"workday {tenant}", re.sub(r"(?<=[0-9])-[0-9]+$", "", last)))
+     elif system:
+         found.add((system[0], system[2]))
+     if number:
+diff --git a/test_sheet.py b/test_sheet.py
+index 055957c..37f6ee8 100644
+--- a/test_sheet.py
++++ b/test_sheet.py
+@@ -1185,6 +1185,11 @@ class Join(unittest.TestCase):
+             [("2026-12-18", ["A", "B"], "Text", "https://job-boards.greenhouse.io/acme/jobs/12")],
+         )
+ 
++    def test_a_short_workday_number_with_a_second_page(self):
++        base = "https://acme.wd1.myworkdayjobs.com/Site/job/Austin/Tools-Intern_"
++        got = self.join(dict(url=base + "R123"), dict(url=base + "R123-1", sources=["B"]))
++        self.assertEqual([r["sources"] for r in got], [["A", "B"]])
++
+     def test_capital_letters_can_tell_two_addresses_apart(self):
+         got = self.join(
+             dict(url="https://go.vansh.nyc/1th"), dict(url="https://go.vansh.nyc/1TH", company="Beta", title="Tools Intern", sources=["A"])

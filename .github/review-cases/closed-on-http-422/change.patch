@@ -1,0 +1,29 @@
+diff --git a/sheet.py b/sheet.py
+index a06cee3..4382960 100644
+--- a/sheet.py
++++ b/sheet.py
+@@ -1308,7 +1308,7 @@ class Web:
+             await asyncio.sleep(self.pause * (20 if status == 429 else 1))
+         if problem:
+             raise problem
+-        if status in (404, 410):
++        if status in (401, 404, 410, 422):  # what hiring systems answer for a deleted job
+             raise Gone(f"HTTP {status}")
+         if status != 200 and not (300 <= status < 400 and location):
+             raise (Broken if status >= 500 else Unread)(f"HTTP {status}")
+diff --git a/test_sheet.py b/test_sheet.py
+index 055957c..20b3b07 100644
+--- a/test_sheet.py
++++ b/test_sheet.py
+@@ -416,6 +416,11 @@ class Polite(unittest.TestCase):
+             self.assertEqual((len(asked), len(errors)), (2, 5), status)
+         self.assertEqual(len(self.ask([f"https://a.example/{n}" for n in range(5)], 404)[0]), 5, "a closed job is no refusal")
+ 
++    def test_a_page_of_a_deleted_job(self):
++        for status in (404, 410, 422):
++            _, errors = self.ask(["https://a.example/1"], status)
++            self.assertIsInstance(errors[0], sheet.Gone, status)
++
+     def test_a_short_fault_of_the_network_does_not_stop_a_host_that_answered(self):
+         def ask(answers):
+             asked = []
