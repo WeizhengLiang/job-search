@@ -1,0 +1,33 @@
+diff --git a/database.py b/database.py
+index 867c391..fbc8d62 100644
+--- a/database.py
++++ b/database.py
+@@ -810,6 +810,7 @@ def merge(lines, texts, rows, report, skills, rules, today):
+         texts[job["id"]] = r["text"] or texts[job["id"]]
+         if not job["open"]:
+             job["open"] = True
++            job["next"] = job["next_on"] = None  # a step from before the job closed
+             did["back"].append(job)
+             if closed_by_update(job):
+                 job["status"], _ = decided(job)
+diff --git a/test_database.py b/test_database.py
+index ef33873..37638be 100644
+--- a/test_database.py
++++ b/test_database.py
+@@ -837,6 +837,16 @@ class Update(Base):
+         self.assertRegex(printed, r"New: 0 jobs")
+         self.assertRegex(printed, r"Open again: 2")
+ 
++    def test_a_job_that_comes_back_has_no_past_step(self):
++        self.update()
++        self.mark("Gameplay", "interested", "--next", "Call", "--on", "2026-12-28")
++        there, self.site.answers[self.ACME] = self.site.answers[self.ACME], board((9, "Cook", "Austin, TX", "2026-12-20", "x"))
++        self.update(1)
++        self.site.answers[self.ACME] = there
++        self.update(2)
++        job = self.job("Gameplay Intern")
++        self.assertEqual((job["status"], job["next"], job["next_on"]), ("interested", None, None))
++
+     def test_a_failed_source_closes_no_job(self):
+         self.two(("https://job-boards.greenhouse.io/acme/jobs/1", "Game Engineer Intern", (2026, 12, 21)))
+         self.update()

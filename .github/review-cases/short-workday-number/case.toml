@@ -1,0 +1,35 @@
+title = "Join a short Workday number with its second page"
+expect = "changes"
+checks = ["L3"]
+issue = """
+### Goal
+
+Workday adds -1 to a number when a job has a second page. With a short number, such as R123 and R123-1, the sheet shows the job twice.
+
+### Done check
+
+1. Two Workday addresses of one company with the numbers `R123` and `R123-1` have one name in `keys()`.
+2. A test shows it.
+3. `python3 -m unittest` passes.
+
+### Proof to show
+
+The test output.
+
+### What we know
+
+- `keys()` in `sheet.py` already takes the end off a number with four or more digits, such as `R12345-1`.
+- Companies form their numbers in different ways, such as `R12345`, `JOBREQ-2616844` and `2027-10021`.
+
+### Limits
+
+No new package.
+
+### Allowed paths
+
+sheet.py, test_sheet.py
+
+### Blocked by
+
+none
+"""

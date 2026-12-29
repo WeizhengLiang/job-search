@@ -1,0 +1,35 @@
+title = "Remove a past step from a job that opens again"
+expect = "changes"
+checks = ["L2"]
+issue = """
+### Goal
+
+A job that closed and opens again still shows a step from before, such as a call last week.
+
+### Done check
+
+1. After `update`, a job that a source shows again has no next step whose day is over.
+2. A test shows it.
+3. `python3 -m unittest` passes.
+
+### Proof to show
+
+The test output.
+
+### What we know
+
+- `merge()` in `database.py` handles a job that opens again.
+- `next` holds the step and `next_on` its day.
+
+### Limits
+
+No new package.
+
+### Allowed paths
+
+database.py, test_database.py
+
+### Blocked by
+
+none
+"""

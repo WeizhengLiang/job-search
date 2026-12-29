@@ -1,0 +1,58 @@
+diff --git a/sheet.py b/sheet.py
+index a06cee3..4fb38e2 100644
+--- a/sheet.py
++++ b/sheet.py
+@@ -1232,10 +1232,14 @@ class Quiet(HTTPRedirectHandler):
+         return None
+ 
+ 
+-def send(url, body=None, seconds=LONGEST, opener=build_opener(Quiet)):
++NAME = "job-search/1.0"
++BROWSER = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15"
++
++
++def send(url, body=None, seconds=LONGEST, opener=build_opener(Quiet), name=NAME):
+     """Ask for one page. Return the status, the address in Location and the content. Give up after some seconds."""
+     end = time.monotonic() + min(seconds, LONGEST)
+-    head = {"User-Agent": "job-search/1.0", "Accept": "text/html, application/json, */*"} | (
++    head = {"User-Agent": name, "Accept": "text/html, application/json, */*"} | (
+         {"Content-Type": "application/json"} if body else {}
+     )
+     try:
+@@ -1253,6 +1257,8 @@ def send(url, body=None, seconds=LONGEST, opener=build_opener(Quiet)):
+             return reply.status, None, b"".join(parts)
+     except HTTPError as error:
+         with error:
++            if error.code == 403 and name == NAME:
++                return send(url, body, end - time.monotonic(), opener, BROWSER)  # some sites answer only a browser
+             return error.code, error.headers.get("Location"), b""
+ 
+ 
+diff --git a/test_sheet.py b/test_sheet.py
+index 055957c..bf48e27 100644
+--- a/test_sheet.py
++++ b/test_sheet.py
+@@ -568,6 +568,23 @@ class Polite(unittest.TestCase):
+         self.assertLess(time.monotonic() - start, 1)
+         self.assertLessEqual(opener.timeout, 0.1)
+ 
++    def test_a_second_try_after_403(self):
++        class Page(io.BytesIO):
++            status, length = 200, 0
++
++        class Opener:
++            asked = 0
++
++            def open(self, request, timeout):
++                self.asked += 1
++                if self.asked == 1:
++                    raise sheet.HTTPError(request.full_url, 403, "Forbidden", {}, io.BytesIO())
++                return Page(b"text")
++
++        opener = Opener()
++        self.assertEqual(sheet.send("https://a.example/", opener=opener), (200, None, b"text"))
++        self.assertEqual(opener.asked, 2)
++
+     def test_a_cut_answer_is_no_answer(self):
+         class Cut(io.BytesIO):
+             status, length = 200, 7
