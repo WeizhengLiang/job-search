@@ -23,6 +23,7 @@ The job seeker, a student who opens the spreadsheet each morning, decides in a f
 - L5 [required] The program reads only open pages, gives its own name, and stops when a site refuses it. It never reads LinkedIn, Indeed, Handshake or a page behind a login. (source: R1, R2)
 - L6 [advice] A value that the posting does not plainly give is shown as "not given", "text not read" or "Check", never as a guess. (source: R1)
 - L7 [advice] A new rule for the wording of postings has a test with a sentence that a real posting uses, with invented names. (source: R2)
+- L8 [advice] The remote label follows what the posting says about the intern's own work. A limit in the posting, such as office days each week or "not for interns", counts more than a general word such as "remote". A remote interview, training or event does not make the work remote. (source: R1, R2)
 
 ## Ignore
 
@@ -31,8 +32,9 @@ The job seeker, a student who opens the spreadsheet each morning, decides in a f
 - Addresses, posting numbers and file links made up to trick the program, which no real source produces.
 - Speed, while the morning run stays under 15 minutes.
 - Code style, names and the wording of comments.
+- A test that only the reviewer's own workspace cannot run, for example without a package, a private file or a folder that it can write to. GitHub runs all tests on each pull request. A test that fails still counts.
 
 ## Sources
 
-- R1 Readme of this repository, with the rules and what each command does: https://github.com/WeizhengLiang/job-search/blob/main/README.md; license: own work; used for: L1, L2, L3, L4, L5, L6
-- R2 Lessons about sites, employers and postings: https://github.com/WeizhengLiang/job-search/blob/main/lessons.md; license: own work; used for: L1, L3, L5, L7
+- R1 Readme of this repository, with the rules and what each command does: https://github.com/WeizhengLiang/job-search/blob/main/README.md; license: own work; used for: L1, L2, L3, L4, L5, L6, L8
+- R2 Lessons about sites, employers and postings: https://github.com/WeizhengLiang/job-search/blob/main/lessons.md; license: own work; used for: L1, L3, L5, L7, L8
