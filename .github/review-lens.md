@@ -33,6 +33,7 @@ The job seeker, a student who opens the spreadsheet each morning, decides in a f
 - Speed, while the morning run stays under 15 minutes.
 - Code style, names and the wording of comments.
 - A test that only the reviewer's own workspace cannot run, for example without a package, a private file or a folder that it can write to. GitHub runs all tests on each pull request. A test that fails still counts.
+- A comment that names no problem, for example that a check passed or that a file or a setting stayed the same. A change that the issue asks for and that is missing still counts.
 
 ## Sources
 
